@@ -1,0 +1,173 @@
+enum PlaybackState {
+    idle
+    buffering
+    ready
+    ended
+}
+
+enum RepeatMode {
+    off
+    one
+    all
+}
+
+error MusicPlayerError {
+    invalidUrl
+    playbackFailed(message: String)
+    trackNotFound(trackId: String)
+    downloadFailed(message: String)
+    taskCancelled
+}
+
+struct PlaybackStatus {
+    state: PlaybackState
+    isPlaying: Bool
+}
+
+struct ExtraArtistMetadata {
+    id: String
+    name: String
+    thumbnail: String?
+}
+
+struct ExtraTrackMetadata {
+    artist: ExtraArtistMetadata?
+    albumId: String?
+    miniThumbnail: String?
+    durationSec: Float64?
+    loudnessDb: Float64?
+}
+
+struct TrackMetadata {
+    id: String
+    title: String
+    artistsString: String
+    album: String?
+    artworkUri: String
+    url: String?
+    extra: ExtraTrackMetadata?
+}
+
+struct PlaybackConfig {
+    skipSilence: Bool
+    audioNormalization: Bool
+    autoLoadMore: Bool
+    autoSkipOnUnresolvableError: Bool
+    maxPlaybackConsecutiveSkipError: Float64
+    maxRetry: Float64
+    retryDelayMs: Float64
+    pauseOnMute: Bool
+    persistQueue: Bool
+}
+
+struct QueueState {
+    tracks: Array<TrackMetadata>
+    currentIndex: Int32
+    repeatMode: RepeatMode
+}
+
+struct PlaybackProgress {
+    position: Float64
+    duration: Float64
+    buffered: Float64
+}
+
+struct SleepTimerStatus {
+    isActive: Bool
+    triggerTime: Float64
+    pauseWhenSongEnd: Bool
+}
+
+struct DownloadTaskResult {
+    lengthSeconds: Float64?
+    loudnessDb: Float64?
+}
+
+/// High-performance native background music player with queue management,
+/// Media3 and AVFoundation audio engines, lock screen transport controls,
+/// offline downloads, and streaming capabilities.
+native class MusicPlayer {
+    init()
+
+    readonly property state: PlaybackState
+    readonly property isPlaying: Bool
+    readonly property duration: Float64
+    readonly property currentTime: Float64
+    readonly property isSleepTimerActive: Bool
+    readonly property sleepTimerRemainingSeconds: Int64
+    readonly property sleepTimerPauseAtTrackEnd: Bool
+    property volume: Float64
+    property playbackSpeed: Float64
+    property muted: Bool
+    property repeatMode: RepeatMode
+
+    async fn prepare(url: String) throws MusicPlayerError
+    fn play()
+    fn pause()
+    fn seek(positionSeconds: Float64)
+    fn seekTo(positionMs: Float64, autoPlay: Bool)
+    fn hasNextMediaItem() -> Bool
+    fn hasPreviousMediaItem() -> Bool
+    fn skipToNext()
+    fn skipToPrevious()
+    fn getPlaybackSpeed() -> Float64
+    fn setPlaybackSpeed(speed: Float64)
+    fn getPlaybackStatus() -> PlaybackStatus
+    fn getProgress() -> PlaybackProgress
+    fn getVolume() -> Float64
+    fn setVolume(volume: Float64)
+    fn getMuted() -> Bool
+    fn setMuted(muted: Bool)
+
+    fn setQueue(tracks: Array<TrackMetadata>, playWhenReady: Bool, startIndex: Int32)
+    fn setQueueWithShuffle(tracks: Array<TrackMetadata>, playWhenReady: Bool)
+    fn addTrack(track: TrackMetadata)
+    fn addTracks(tracks: Array<TrackMetadata>)
+    fn removeTrack(index: Int32)
+    fn moveTrack(fromIndex: Int32, toIndex: Int32)
+    fn clearQueueAndStop()
+    fn safeClearQueue()
+    fn shuffleQueue()
+    fn addNextTrack(track: TrackMetadata)
+    fn addNextTracks(tracks: Array<TrackMetadata>)
+    fn skipToTrack(index: Int32)
+    fn getRepeatMode() -> RepeatMode
+    fn setRepeatMode(mode: RepeatMode)
+    fn getCurrentTrack() -> TrackMetadata?
+    fn getQueueState() -> QueueState
+
+    fn getConfig() -> PlaybackConfig
+    fn setConfig(config: PlaybackConfig)
+    fn configure(skipSilence: Bool, audioNormalization: Bool, pauseOnMute: Bool)
+    fn setYoutubeAuth(cookie: String?, visitorData: String?)
+
+    fn startSleepTimer(minutes: Float64)
+    fn startSleepTimerAtTrackEnd()
+    fn clearSleepTimer()
+    fn getSleepTimerStatus() -> SleepTimerStatus
+
+    fn openSystemEqualizer() -> Bool
+    fn getDeviceVolume() -> Float64
+    fn setDeviceVolume(volume: Float64)
+    fn updateMetadata(title: String, artist: String?, album: String?)
+
+    async fn downloadTrack(trackId: String) -> DownloadTaskResult throws MusicPlayerError
+    fn cancelDownload(trackId: String)
+    async fn deleteDownloadedTrack(trackId: String) throws MusicPlayerError
+    fn isTrackDownloaded(trackId: String) -> Bool
+    fn getDownloadedTrackPath(trackId: String) -> String?
+    fn sha1(input: String) -> String
+
+    fn dispose()
+
+    event stateChanged(state: PlaybackState)
+    event playbackStateChanged(state: PlaybackState, isPlaying: Bool)
+    event trackChanged(track: TrackMetadata?, duration: Float64, position: Float64)
+    event playbackError(code: Float64, message: String, errorCount: Float64, trackId: String?)
+    event queueChanged(queueSize: Float64, currentIndex: Float64)
+    event deviceVolumeChanged(deviceMuted: Bool, deviceVolume: Float64)
+    event audioFocusChanged(focusState: String)
+    event sleepTimerEnded()
+    event progressChanged(position: Float64, duration: Float64, buffered: Float64)
+    event ended()
+}

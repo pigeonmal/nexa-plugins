@@ -41,7 +41,6 @@ The package path is relative to the `.nx` source file. There is no package regis
 
 | Package | Use | iOS min | Android minSdk | Native implementation |
 |---|---|---:|---:|---|
-| [audio-player](audio-player) | Background audio playback and transport controls | 17.0 | 26 | AVPlayer; Android Media3 |
 | [biometrics](biometrics) | User-triggered biometric authentication | 13.0 | 28 | LocalAuthentication; AndroidX BiometricPrompt |
 | [browser](browser) | In-app browser presentation and external URL handoff | 16.0 | 23 | SFSafariViewController; Android Custom Tabs |
 | [camera](camera) | Camera preview, photo/video capture, barcode and frame events | 17.0 | 23 | AVFoundation/Vision; CameraX/ML Kit |
@@ -51,6 +50,7 @@ The package path is relative to the `.nx` source file. There is no package regis
 | [maps](maps) | Native map view with typed pins and selection events | 17.0 | 23 | MapKit; Google Maps SDK |
 | [media-picker](media-picker) | System image and video selection | 16.0 | 23 | PHPicker; Android Photo Picker |
 | [mmkv](mmkv) | Typed persistent key-value storage | 13.0 | 21 | Tencent MMKV on both platforms |
+| [music-player](music-player) | Background audio playback, queue management, and offline cache | 16.0 | 24 | AVPlayer; Android Media3 |
 | [notifications](notifications) | Local scheduling and remote notification events | 13.0 | 23 | UserNotifications; Android NotificationManager/Firebase |
 | [sensors](sensors) | Accelerometer, gyroscope, and pedometer readings | 17.0 | 26 | CoreMotion; Android SensorManager |
 | [sqlite](sqlite) | Typed SQLite queries, migrations, and reactive signals | 13.0 | 23 | SQLite on iOS and Android |

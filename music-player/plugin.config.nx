@@ -1,0 +1,29 @@
+plugin {
+    schema: 2
+    id: "dev.nexa.music-player"
+    version: "0.1.0"
+    hostCapabilities: ["network"]
+    sources {
+        native: "native.nxid"
+    }
+    ios {
+        minVersion: "16.0"
+        sources: ["ios/Sources/**/*.swift"]
+        frameworks: ["AVFoundation", "MediaPlayer"]
+        backgroundModes: ["audio"]
+    }
+    android {
+        minSdk: 24
+        sources: ["android/src/main/kotlin/**/*.kt"]
+        dependencies: [
+            "androidx.media3:media3-exoplayer:1.11.1",
+            "androidx.media3:media3-exoplayer-hls:1.11.1",
+            "androidx.media3:media3-session:1.11.1",
+            "androidx.media3:media3-datasource-cronet:1.11.1",
+            "androidx.media3:media3-datasource-okhttp:1.11.1",
+            "com.squareup.okhttp3:okhttp:4.12.0",
+        ]
+        permissions: ["android.permission.INTERNET", "android.permission.WAKE_LOCK"]
+        mediaPlaybackService: "dev.nexa.music.MusicEngine"
+    }
+}

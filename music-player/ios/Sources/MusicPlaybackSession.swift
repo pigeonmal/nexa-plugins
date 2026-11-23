@@ -424,15 +424,18 @@ public final class MusicPlaybackSession: NSObject {
             return
         }
 
-        // YouTube track resolution
+        // Dynamic track resolution (via optional bridge/resolver)
         Task {
-            if let streamInfo = try? await MusicYoutubeExtractor.shared.resolve(videoId: track.id),
-               let url = URL(string: streamInfo.streamURL) {
+            do {
+                let streamInfo = try await MusicPlayerBridge.shared.resolve(trackId: track.id)
+                guard let url = URL(string: streamInfo.streamURL) else {
+                    throw MusicPlayerError.invalidUrl
+                }
                 self.playItemWithUrl(url, track: track)
-            } else {
+            } catch {
                 self.consecutiveErrors += 1
                 let nextId = self.hasNextMediaItem() ? self.queue[Int(self.currentIndex + 1)].id : nil
-                self.onPlaybackError?(self.consecutiveErrors, "Unable to resolve stream for track \(track.id)", self.consecutiveErrors, nextId)
+                self.onPlaybackError?(self.consecutiveErrors, "Unable to resolve stream for track \(track.id): \(error.localizedDescription)", self.consecutiveErrors, nextId)
                 if self.config.autoSkipOnUnresolvableError && self.hasNextMediaItem() {
                     self.skipToNext()
                 }

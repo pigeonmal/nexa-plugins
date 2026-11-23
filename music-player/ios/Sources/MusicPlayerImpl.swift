@@ -253,7 +253,7 @@ public final class MusicPlayerImpl: MusicPlayerSpec {
     }
 
     public func setYoutubeAuth(_ cookie: String?, _ visitorData: String?) {
-        MusicYoutubeExtractor.shared.setAuth(cookie: cookie, visitorData: visitorData)
+        MusicPlayerBridge.shared.setYoutubeAuth(cookie: cookie, visitorData: visitorData)
     }
 
     // MARK: - Sleep Timer

@@ -65,13 +65,13 @@ final class MusicDownloader {
                 streamURL = URL(string: trackId)
             } else {
                 do {
-                    let info = try await MusicYoutubeExtractor.shared.resolve(videoId: trackId)
+                    let info = try await MusicPlayerBridge.shared.resolve(trackId: trackId)
                     streamURL = URL(string: info.streamURL)
                     headers = info.headers
                     loudnessDb = info.loudnessDb
                     lengthSeconds = info.durationSeconds
                 } catch {
-                    throw MusicPlayerError.downloadFailed(message: "Failed to resolve stream for \(trackId)")
+                    throw MusicPlayerError.downloadFailed(message: "Failed to resolve stream for \(trackId): \(error.localizedDescription)")
                 }
             }
 

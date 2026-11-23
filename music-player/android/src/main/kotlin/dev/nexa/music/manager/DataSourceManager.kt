@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSink
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSink
@@ -17,10 +18,8 @@ import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import dev.nexa.music.MusicEngine
-import dev.nexa.music.store.YoutubeAuthStore
+import dev.nexa.music.MusicPlayerBridge
 import dev.nexa.music.utils.FSUtils
-import dev.nexa.music.youtube.AudioQuality
-import dev.nexa.music.youtube.YoutubeExtractor
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -28,10 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.ConnectionPool
-import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 data class YoutubeUrlCache(
     val url: String,
@@ -69,14 +65,6 @@ class DataSourceManager(
     private val prefetchMutex = Mutex()
     private val prefetchingTracks = mutableSetOf<String>()
 
-    private val sharedOkHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
-    }
-
     private val playerCache: SimpleCache by lazy {
         val cacheDir = context.cacheDir.resolve("musicplayer").apply {
             if (!exists()) mkdirs()
@@ -97,15 +85,9 @@ class DataSourceManager(
             }
         }
         if (markClientFailure && cached != null) {
-            val auth = YoutubeAuthStore.get()
-            YoutubeExtractor.recordPlaybackFailure(
-                videoId = trackId,
-                clientName = cached.clientName,
-                cookie = auth.cookie,
-                visitorData = auth.visitorData,
-            )
+            MusicPlayerBridge.recordPlaybackFailure(trackId, cached.clientName)
         } else {
-            YoutubeExtractor.clearCachedPlayback(trackId)
+            MusicPlayerBridge.clearCachedPlayback(trackId)
         }
         runCatching { playerCache.removeResource(trackId) }
     }
@@ -116,7 +98,7 @@ class DataSourceManager(
         }
         inFlightExtractions.values.forEach { it.cancel() }
         inFlightExtractions.clear()
-        YoutubeExtractor.clearCachedPlayback()
+        MusicPlayerBridge.clearCachedPlayback()
     }
 
     fun prefetch(trackIds: List<String>) {
@@ -161,7 +143,6 @@ class DataSourceManager(
             DefaultDataSource.Factory(
                 context,
                 RangeChunkDataSourceFactory(
-                    sharedOkHttpClient,
                     USER_AGENT_WEB,
                     DEFAULT_RANGE_CHUNK_SIZE_BYTES,
                 ),
@@ -228,43 +209,34 @@ class DataSourceManager(
         mediaId: String,
         setupAudioEffects: Boolean,
     ): YoutubeUrlCache {
-        val youtubeAuth = YoutubeAuthStore.get()
         val isMetered = runCatching { FSUtils.connectivityManager.isActiveNetworkMetered }.getOrDefault(false)
-        val playbackData = try {
-            YoutubeExtractor.extract(
-                videoId = mediaId,
-                playlistId = null,
-                audioQuality = AudioQuality.AUTO,
-                videoQuality = null,
-                isMetered = isMetered,
-                cookie = youtubeAuth.cookie,
-                forceVisitorData = youtubeAuth.visitorData,
-            )
+        val resolvedStream = try {
+            MusicPlayerBridge.resolve(context, mediaId, isMetered)
         } catch (throwable: Throwable) {
             Log.e(TAG, "Throwable extracting stream for $mediaId", throwable)
             throw throwable
         }
 
-        val audioStream = playbackData.audioStream
-        val loudnessDb = audioStream.format.loudnessDb
+        val loudnessDb = resolvedStream.loudnessDb
         if (loudnessDb != null && loudnessDb != 0.0) {
             context.scope.launch(Dispatchers.IO) {
                 putLoudnessDb(mediaId, loudnessDb)
             }
         }
         val resolved = YoutubeUrlCache(
-            url = audioStream.streamUrl,
-            expireAtElapsedRealtime = monotonicNowMillis() + playbackData.streamExpiresInSeconds * 1000L,
+            url = resolvedStream.url,
+            expireAtElapsedRealtime = resolvedStream.expireAtElapsedRealtime.takeIf { it > 0L }
+                ?: (monotonicNowMillis() + 6 * 3600 * 1000L),
             loudnessDb = loudnessDb,
-            clientName = playbackData.clientName,
-            authKey = authKey(youtubeAuth.cookie, youtubeAuth.visitorData),
+            clientName = resolvedStream.clientName,
+            authKey = authKey(MusicPlayerBridge.youtubeCookie, MusicPlayerBridge.youtubeVisitorData),
             isMetered = isMetered,
-            requestHeaders = audioStream.requestHeaders,
-            rangeChunkSizeBytes = audioStream.rangeChunkSizeBytes,
-            isHls = audioStream.isHls,
-            isSabr = audioStream.isSabr,
-            sabrUstreamerConfig = audioStream.sabrUstreamerConfig,
-            itag = audioStream.format.itag,
+            requestHeaders = resolvedStream.requestHeaders,
+            rangeChunkSizeBytes = resolvedStream.rangeChunkSizeBytes,
+            isHls = resolvedStream.isHls,
+            isSabr = resolvedStream.isSabr,
+            sabrUstreamerConfig = resolvedStream.sabrUstreamerConfig,
+            itag = resolvedStream.itag,
         )
         synchronized(songUrlCache) {
             songUrlCache[mediaId] = resolved
@@ -283,11 +255,10 @@ class DataSourceManager(
     ): YoutubeUrlCache {
         getValidCachedUrl(mediaId)?.let { return it }
 
-        val auth = YoutubeAuthStore.get()
         val isMetered = runCatching { FSUtils.connectivityManager.isActiveNetworkMetered }.getOrDefault(false)
         val key = ResolutionKey(
             mediaId = mediaId,
-            authKey = authKey(auth.cookie, auth.visitorData),
+            authKey = authKey(MusicPlayerBridge.youtubeCookie, MusicPlayerBridge.youtubeVisitorData),
             isMetered = isMetered,
         )
         val deferred = synchronized(inFlightExtractions) {
@@ -336,25 +307,22 @@ class DataSourceManager(
             extractorsFactory,
         )
 
-        val hlsDataSourceFactory = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(sharedOkHttpClient)
-            .setUserAgent(USER_AGENT_WEB)
-
-        val hlsFactory = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(hlsDataSourceFactory)
-
-        val sabrDataSourceFactory = SabrDataSource.Factory { mediaId ->
-            getValidCachedUrl(mediaId)
+        val hlsDataSourceFactory: DataSource.Factory = try {
+            val cronetEngine = dev.nexa.core.NexaNetwork.cronetEngine(context)
+            val cronetExecutor = dev.nexa.core.NexaNetwork.cronetExecutor()
+            androidx.media3.datasource.cronet.CronetDataSource.Factory(cronetEngine, cronetExecutor)
+                .setUserAgent(USER_AGENT_WEB)
+        } catch (t: Throwable) {
+            DefaultHttpDataSource.Factory()
+                .setUserAgent(USER_AGENT_WEB)
         }
 
-        val sabrProgressiveFactory = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(
-            sabrDataSourceFactory,
-            extractorsFactory,
-        )
+        val hlsFactory = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(hlsDataSourceFactory)
 
         return LazyYoutubeMediaSourceFactory(
             dataSourceManager = this,
             progressiveFactory = progressiveFactory,
             hlsFactory = hlsFactory,
-            sabrFactory = sabrProgressiveFactory,
         )
     }
 
@@ -380,8 +348,7 @@ class DataSourceManager(
     }
 
     private fun currentAuthKey(): String {
-        val auth = YoutubeAuthStore.get()
-        return authKey(auth.cookie, auth.visitorData)
+        return authKey(MusicPlayerBridge.youtubeCookie, MusicPlayerBridge.youtubeVisitorData)
     }
 }
 

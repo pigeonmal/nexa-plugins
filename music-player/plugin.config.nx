@@ -20,8 +20,6 @@ plugin {
             "androidx.media3:media3-exoplayer-hls:1.11.1",
             "androidx.media3:media3-session:1.11.1",
             "androidx.media3:media3-datasource-cronet:1.11.1",
-            "androidx.media3:media3-datasource-okhttp:1.11.1",
-            "com.squareup.okhttp3:okhttp:4.12.0",
         ]
         permissions: ["android.permission.INTERNET", "android.permission.WAKE_LOCK"]
         mediaPlaybackService: "dev.nexa.music.MusicEngine"

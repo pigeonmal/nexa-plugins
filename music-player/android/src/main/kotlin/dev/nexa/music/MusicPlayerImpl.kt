@@ -11,10 +11,7 @@ import dev.nexa.core.NexaRuntimeCore
 import dev.nexa.music.events.PlayerEventEmitter
 import dev.nexa.music.filesystem.DownloadTask
 import dev.nexa.music.store.MusicConfigStore
-import dev.nexa.music.store.YoutubeAuthStore
 import dev.nexa.music.utils.FSUtils
-import dev.nexa.music.utils.toHex
-import dev.nexa.music.youtube.YoutubeExtractor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,8 +76,6 @@ public class MusicPlayerImpl : MusicPlayerSpec {
 
     init {
         try {
-            YoutubeExtractor.configure(context)
-            YoutubeExtractor.warmUp()
             val intent = Intent(context, MusicEngine::class.java)
             context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
             MusicEngine.instance?.let {
@@ -424,7 +419,7 @@ public class MusicPlayerImpl : MusicPlayerSpec {
     }
 
     override fun setYoutubeAuth(cookie: String?, visitorData: String?) {
-        YoutubeAuthStore.set(cookie, visitorData)
+        MusicPlayerBridge.setYoutubeAuth(cookie, visitorData)
         if (isServiceReady) {
             scope.launch {
                 try {

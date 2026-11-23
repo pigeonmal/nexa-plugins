@@ -2,21 +2,19 @@ package dev.nexa.music.filesystem
 
 import dev.nexa.music.DownloadTaskResult
 import dev.nexa.music.MusicEngine
-import dev.nexa.music.store.YoutubeAuthStore
+import dev.nexa.music.MusicPlayerBridge
 import dev.nexa.music.utils.FSUtils
 import dev.nexa.music.utils.RequestUtil
-import dev.nexa.music.youtube.AudioQuality
-import dev.nexa.music.youtube.SabrBootstrap
-import dev.nexa.music.youtube.SabrClient
-import dev.nexa.music.youtube.StreamPlayback
-import dev.nexa.music.youtube.YoutubeExtractor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import okhttp3.Request
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 
 class DownloadTask(
     parentScope: CoroutineScope,
@@ -29,7 +27,7 @@ class DownloadTask(
         job.cancel()
     }
 
-    suspend fun download(): DownloadTaskResult {
+    suspend fun download(): DownloadTaskResult = withContext(Dispatchers.IO) {
         scope.ensureActive()
         val target = FSUtils.localMusic(mediaId)
         val temp = File(target.absolutePath + ".part")
@@ -40,7 +38,7 @@ class DownloadTask(
                 scope.ensureActive()
                 temp.delete()
                 if (attempt > 0) {
-                    YoutubeExtractor.clearCachedPlayback(mediaId)
+                    MusicPlayerBridge.clearCachedPlayback(mediaId)
                 }
 
                 // If mediaId is an HTTP/HTTPS URL
@@ -54,31 +52,18 @@ class DownloadTask(
                         throw IOException("Failed to rename temp file")
                     }
                     MusicEngine.instance?.dataSourceManager?.clearCacheForTrack(mediaId)
-                    return DownloadTaskResult(null, null)
+                    return@withContext DownloadTaskResult(null, null)
                 }
 
-                val youtubeAuth = YoutubeAuthStore.get()
+                val context = MusicEngine.instance ?: throw IOException("MusicEngine not initialized")
                 val isMetered = runCatching { FSUtils.connectivityManager.isActiveNetworkMetered }.getOrDefault(false)
-                val streamInfo = YoutubeExtractor.extract(
-                    videoId = mediaId,
-                    playlistId = null,
-                    audioQuality = AudioQuality.HIGH,
-                    videoQuality = null,
-                    isMetered = isMetered,
-                    cookie = youtubeAuth.cookie,
-                    forceVisitorData = youtubeAuth.visitorData,
-                    bypassCache = attempt > 0,
-                )
+                val streamInfo = MusicPlayerBridge.resolve(context, mediaId, isMetered)
 
-                val audioStream = streamInfo.audioStream
-                if (audioStream.isSabr) {
-                    downloadSabrStream(audioStream, temp)
-                } else if (audioStream.isHls) {
-                    downloadHlsStream(audioStream.streamUrl, audioStream.requestHeaders, temp)
+                if (streamInfo.isHls) {
+                    downloadHlsStream(streamInfo.url, streamInfo.requestHeaders, temp)
                 } else {
-                    val totalBytes = audioStream.format.contentLength
-                        ?: RequestUtil.probeContentLength(audioStream.streamUrl, audioStream.requestHeaders)
-                    downloadRanges(audioStream.streamUrl, audioStream.requestHeaders, totalBytes, temp)
+                    val totalBytes = RequestUtil.probeContentLength(streamInfo.url, streamInfo.requestHeaders)
+                    downloadRanges(streamInfo.url, streamInfo.requestHeaders, totalBytes, temp)
                 }
 
                 if (target.exists() && !target.delete()) {
@@ -88,9 +73,9 @@ class DownloadTask(
                     throw IOException("Failed to rename temp file")
                 }
                 MusicEngine.instance?.dataSourceManager?.clearCacheForTrack(mediaId)
-                return DownloadTaskResult(
-                    lengthSeconds = streamInfo.videoDetails?.lengthSeconds?.toDoubleOrNull(),
-                    loudnessDb = audioStream.format.loudnessDb,
+                return@withContext DownloadTaskResult(
+                    lengthSeconds = streamInfo.durationSeconds,
+                    loudnessDb = streamInfo.loudnessDb,
                 )
             } catch (cancelled: CancellationException) {
                 temp.delete()
@@ -119,18 +104,21 @@ class DownloadTask(
                 scope.ensureActive()
                 val requestedEnd = minOf(downloaded + CHUNK_SIZE - 1L, totalBytes - 1L)
                 val requestedRange = "$downloaded-$requestedEnd"
-                val request = Request.Builder()
-                    .url(streamUrl)
-                    .apply { requestHeaders.forEach { (name, value) -> header(name, value) } }
-                    .header("Range", "bytes=$requestedRange")
-                    .header("Accept-Encoding", "identity")
-                    .get()
-                    .build()
 
-                RequestUtil.execute(request).use { response ->
-                    val body = response.body ?: error("Empty body for $requestedRange")
-                    val expectedBytes = if (response.code == 206) {
-                        val contentRange = response.header("Content-Range")
+                val connection = (URL(streamUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    instanceFollowRedirects = true
+                    requestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
+                    setRequestProperty("Range", "bytes=$requestedRange")
+                    setRequestProperty("Accept-Encoding", "identity")
+                }
+
+                try {
+                    val code = connection.responseCode
+                    val expectedBytes = if (code == 206) {
+                        val contentRange = connection.getHeaderField("Content-Range")
                             ?.trim()
                             ?.let(CONTENT_RANGE_PATTERN::matchEntire)
                             ?: error("Missing Content-Range for $requestedRange")
@@ -146,28 +134,25 @@ class DownloadTask(
                             error("Stream length changed from $totalBytes to $responseTotal")
                         }
                         responseEnd - responseStart + 1L
-                    } else {
-                        if (response.code != 200 || downloaded != 0L) {
-                            error("Server ignored byte range $requestedRange with HTTP ${response.code}")
-                        }
-                        val responseLength = body.contentLength()
-                        if (responseLength != totalBytes) {
+                    } else if (code == 200 && downloaded == 0L) {
+                        val responseLength = connection.contentLengthLong
+                        if (responseLength > 0L && responseLength != totalBytes) {
                             error("Unbounded response length $responseLength for $requestedRange")
                         }
                         totalBytes
+                    } else {
+                        error("Server returned HTTP $code for byte range $requestedRange")
                     }
 
-                    val responseLength = body.contentLength()
-                    if (responseLength >= 0L && responseLength != expectedBytes) {
-                        error("Unexpected response length $responseLength for $requestedRange")
-                    }
-                    body.byteStream().use { input ->
+                    connection.inputStream.use { input ->
                         val copied = input.copyTo(output, BUFFER_SIZE)
                         if (copied != expectedBytes) {
-                            error("Incomplete byte range $requestedRange: received $copied bytes")
+                            error("Incomplete byte range $requestedRange: received $copied bytes, expected $expectedBytes")
                         }
                         downloaded += copied
                     }
+                } finally {
+                    connection.disconnect()
                 }
             }
         }
@@ -178,16 +163,7 @@ class DownloadTask(
         requestHeaders: Map<String, String>,
         temp: File,
     ) {
-        val request = Request.Builder()
-            .url(manifestUrl)
-            .apply { requestHeaders.forEach { (name, value) -> header(name, value) } }
-            .get()
-            .build()
-
-        val manifestText = RequestUtil.execute(request).use { response ->
-            if (!response.isSuccessful) throw IOException("Failed to fetch HLS manifest: HTTP ${response.code}")
-            response.body?.string().orEmpty()
-        }
+        val manifestText = fetchHttpText(manifestUrl, requestHeaders)
 
         val mediaPlaylistUrl = if (manifestText.contains("#EXT-X-STREAM-INF") || manifestText.contains("#EXT-X-MEDIA")) {
             val mediaUriMatch = Regex("""#EXT-X-MEDIA:TYPE=AUDIO.*?URI="([^"]+)"""").find(manifestText)
@@ -201,15 +177,7 @@ class DownloadTask(
         }
 
         val mediaPlaylistText = if (mediaPlaylistUrl != manifestUrl) {
-            val mediaReq = Request.Builder()
-                .url(mediaPlaylistUrl)
-                .apply { requestHeaders.forEach { (name, value) -> header(name, value) } }
-                .get()
-                .build()
-            RequestUtil.execute(mediaReq).use { response ->
-                if (!response.isSuccessful) throw IOException("Failed to fetch HLS media playlist: HTTP ${response.code}")
-                response.body?.string().orEmpty()
-            }
+            fetchHttpText(mediaPlaylistUrl, requestHeaders)
         } else {
             manifestText
         }
@@ -229,44 +197,44 @@ class DownloadTask(
         temp.outputStream().buffered(BUFFER_SIZE).use { output ->
             for (segUrl in segmentUrls) {
                 scope.ensureActive()
-                val segReq = Request.Builder()
-                    .url(segUrl)
-                    .apply { requestHeaders.forEach { (name, value) -> header(name, value) } }
-                    .get()
-                    .build()
-
-                RequestUtil.execute(segReq).use { segResp ->
-                    if (!segResp.isSuccessful) throw IOException("Failed to download HLS segment: HTTP ${segResp.code}")
-                    segResp.body?.byteStream()?.use { input ->
+                val conn = (URL(segUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    instanceFollowRedirects = true
+                    requestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        throw IOException("Failed to download HLS segment: HTTP $code")
+                    }
+                    conn.inputStream.use { input ->
                         input.copyTo(output, BUFFER_SIZE)
                     }
+                } finally {
+                    conn.disconnect()
                 }
             }
         }
     }
 
-    private suspend fun downloadSabrStream(
-        audioStream: StreamPlayback,
-        temp: File,
-    ) {
-        val bootstrap = SabrBootstrap(
-            serverAbrStreamingUrl = audioStream.streamUrl,
-            videoPlaybackUstreamerConfig = audioStream.sabrUstreamerConfig,
-            candidateItags = listOf(audioStream.format.itag),
-            durationMs = null,
-        )
-        val userAgent = audioStream.requestHeaders["User-Agent"]
-        temp.outputStream().buffered(BUFFER_SIZE).use { output ->
-            SabrClient.streamMediaTo(
-                bootstrap = bootstrap,
-                selectedItag = audioStream.format.itag,
-                output = output,
-                poToken = null,
-                userAgent = userAgent,
-                onBytesWritten = {
-                    scope.ensureActive()
-                },
-            )
+    private fun fetchHttpText(url: String, headers: Map<String, String>): String {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
+        }
+        return try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IOException("HTTP $code fetching $url")
+            }
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
         }
     }
 

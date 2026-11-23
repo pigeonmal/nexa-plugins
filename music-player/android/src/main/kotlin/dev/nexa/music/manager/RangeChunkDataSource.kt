@@ -2,15 +2,15 @@ package dev.nexa.music.manager
 
 import android.net.Uri
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
-import okhttp3.Call
-import okhttp3.Request
-import okhttp3.Response
 import java.io.IOException
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.min
 
 internal data class RangeChunkConfig(
@@ -19,18 +19,16 @@ internal data class RangeChunkConfig(
 
 /**
  * Reads one logical ExoPlayer request as a sequence of explicit HTTP ranges.
- * This follows DownloadTask's bytes=start-end loop while keeping the complete
- * resource length visible to the progressive extractor for seeking.
+ * This keeps the complete resource length visible to the progressive extractor for seeking.
  */
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@UnstableApi
 internal class RangeChunkDataSource(
-    private val callFactory: Call.Factory,
     private val defaultUserAgent: String,
     private val defaultChunkSizeBytes: Long,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     private var dataSpec: DataSpec? = null
-    private var response: Response? = null
+    private var connection: HttpURLConnection? = null
     private var responseStream: InputStream? = null
     private var responseBytesRemaining = 0L
     private var bytesRemaining = C.LENGTH_UNSET.toLong()
@@ -122,7 +120,7 @@ internal class RangeChunkDataSource(
         }
     }
 
-    override fun getUri(): Uri? = response?.request?.url?.let { Uri.parse(it.toString()) } ?: dataSpec?.uri
+    override fun getUri(): Uri? = dataSpec?.uri
 
     override fun getResponseHeaders(): Map<String, List<String>> = responseHeaders
 
@@ -155,28 +153,34 @@ internal class RangeChunkDataSource(
 
         val rangeStart = currentPosition
         val rangeEnd = rangeStart + requestedLength - 1L
-        val requestBuilder = Request.Builder().url(spec.uri.toString())
-        spec.httpRequestHeaders.forEach { (name, value) ->
-            requestBuilder.header(name, value)
-        }
-        if (spec.httpRequestHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
-            requestBuilder.header("User-Agent", defaultUserAgent)
-        }
-        requestBuilder
-            .header("Accept-Encoding", "identity")
-            .header("Range", "bytes=$rangeStart-$rangeEnd")
 
-        val nextResponse = try {
-            callFactory.newCall(requestBuilder.build()).execute()
+        val conn = (URL(spec.uri.toString()).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            spec.httpRequestHeaders.forEach { (name, value) ->
+                setRequestProperty(name, value)
+            }
+            if (spec.httpRequestHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                setRequestProperty("User-Agent", defaultUserAgent)
+            }
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("Range", "bytes=$rangeStart-$rangeEnd")
+        }
+
+        connection = conn
+        val responseCode = try {
+            conn.responseCode
         } catch (error: IOException) {
+            conn.disconnect()
             throw error
         }
-        response = nextResponse
-        responseHeaders = nextResponse.headers.toMultimap()
-        val body = nextResponse.body
 
-        if (nextResponse.code == 206) {
-            val contentRange = nextResponse.header("Content-Range")
+        responseHeaders = conn.headerFields ?: emptyMap()
+
+        if (responseCode == 206) {
+            val contentRange = conn.getHeaderField("Content-Range")
                 ?.trim()
                 ?.let(CONTENT_RANGE_PATTERN::matchEntire)
                 ?: throw invalidRange("Missing Content-Range for bytes=$rangeStart-$rangeEnd", spec)
@@ -204,13 +208,13 @@ internal class RangeChunkDataSource(
                 }
             }
             val expectedBytes = responseEnd - responseStart + 1L
-            val actualBytes = body?.contentLength() ?: -1L
+            val actualBytes = conn.contentLengthLong
             if (actualBytes >= 0L && actualBytes != expectedBytes) {
                 throw invalidRange("Unexpected response length $actualBytes for bytes=$rangeStart-$rangeEnd", spec)
             }
             responseBytesRemaining = expectedBytes
-        } else if (nextResponse.code == 200 && rangeStart == 0L) {
-            val actualBytes = body?.contentLength() ?: -1L
+        } else if (responseCode == 200 && rangeStart == 0L) {
+            val actualBytes = conn.contentLengthLong
             if (actualBytes < 0L || actualBytes > requestedLength) {
                 throw invalidRange("Server ignored byte range bytes=$rangeStart-$rangeEnd", spec)
             }
@@ -222,31 +226,27 @@ internal class RangeChunkDataSource(
             }
             responseBytesRemaining = actualBytes
         } else {
-            throw invalidResponse(nextResponse, spec)
+            val message = conn.responseMessage.orEmpty()
+            conn.disconnect()
+            throw HttpDataSource.InvalidResponseCodeException(
+                responseCode,
+                message,
+                null,
+                responseHeaders,
+                spec,
+                ByteArray(0),
+            )
         }
 
-        responseStream = body?.byteStream() ?: throw invalidRange("Empty body for bytes=$rangeStart-$rangeEnd", spec)
+        responseStream = conn.inputStream ?: throw invalidRange("Empty body for bytes=$rangeStart-$rangeEnd", spec)
     }
 
     private fun closeCurrentRange() {
         runCatching { responseStream?.close() }
         responseStream = null
-        response?.close()
-        response = null
+        connection?.disconnect()
+        connection = null
         responseBytesRemaining = 0L
-    }
-
-    private fun invalidResponse(response: Response, spec: DataSpec): HttpDataSource.InvalidResponseCodeException {
-        val body = runCatching { response.peekBody(ERROR_BODY_LIMIT_BYTES).bytes() }.getOrDefault(ByteArray(0))
-        response.close()
-        return HttpDataSource.InvalidResponseCodeException(
-            response.code,
-            response.message,
-            null,
-            response.headers.toMultimap(),
-            spec,
-            body,
-        )
     }
 
     private fun invalidRange(
@@ -268,7 +268,6 @@ internal class RangeChunkDataSource(
     ): HttpDataSource.HttpDataSourceException = RangeChunkDataSourceException(message, spec, type)
 
     companion object {
-        private const val ERROR_BODY_LIMIT_BYTES = 4L * 1024L
         private val CONTENT_RANGE_PATTERN = Regex("bytes (\\d+)-(\\d+)/(\\d+|\\*)")
     }
 }
@@ -279,8 +278,8 @@ class RangeChunkDataSourceException(
     type: Int,
 ) : HttpDataSource.HttpDataSourceException(message, dataSpec, type)
 
+@UnstableApi
 class RangeChunkDataSourceFactory(
-    private val callFactory: Call.Factory,
     private val userAgent: String,
     private val defaultChunkSizeBytes: Long,
 ) : DataSource.Factory {
@@ -289,7 +288,6 @@ class RangeChunkDataSourceFactory(
     }
 
     override fun createDataSource(): DataSource = RangeChunkDataSource(
-        callFactory,
         userAgent,
         defaultChunkSizeBytes,
     )

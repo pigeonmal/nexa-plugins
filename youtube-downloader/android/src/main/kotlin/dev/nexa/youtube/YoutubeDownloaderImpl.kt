@@ -2,7 +2,7 @@ package dev.nexa.youtube
 
 import dev.nexa.core.NexaRuntimeCore
 
-/** Typed adapter around Mazica's shared YouTube stream resolver. */
+/** Typed adapter around Nexa's shared YouTube stream resolver. */
 public class YoutubeDownloaderImpl : YoutubeDownloaderSpec {
     private var disposed = false
 

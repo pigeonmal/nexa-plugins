@@ -26,8 +26,7 @@ import kotlinx.coroutines.withContext
  * - Local file ProgressiveMediaSource if downloaded
  * - Direct HTTP progressive source if direct URL
  * - HlsMediaSource if the stream is an HLS playlist
- * - ProgressiveMediaSource backed by SabrDataSource if the stream is SABR UMP
- * - ProgressiveMediaSource backed by RangeChunkDataSource for progressive YouTube
+ * - ProgressiveMediaSource backed by RangeChunkDataSource for progressive streams
  */
 @UnstableApi
 class LazyYoutubeMediaSource(
@@ -35,7 +34,6 @@ class LazyYoutubeMediaSource(
     private val dataSourceManager: DataSourceManager,
     private val progressiveFactory: ProgressiveMediaSource.Factory,
     private val hlsFactory: HlsMediaSource.Factory,
-    private val sabrFactory: ProgressiveMediaSource.Factory,
 ) : CompositeMediaSource<Void?>() {
 
     private var activeMediaSource: MediaSource? = null
@@ -72,27 +70,18 @@ class LazyYoutubeMediaSource(
             try {
                 val resolved = dataSourceManager.resolveYoutubeUrl(mediaId, setupAudioEffects = true)
                 withContext(Dispatchers.Main) {
-                    val source = when {
-                        resolved.isHls -> {
-                            val hlsItem = mediaItem.buildUpon()
-                                .setUri(resolved.url)
-                                .setMimeType(MimeTypes.APPLICATION_M3U8)
-                                .build()
-                            hlsFactory.createMediaSource(hlsItem)
-                        }
-                        resolved.isSabr -> {
-                            val sabrItem = mediaItem.buildUpon()
-                                .setUri("sabr://$mediaId")
-                                .build()
-                            sabrFactory.createMediaSource(sabrItem)
-                        }
-                        else -> {
-                            val directItem = mediaItem.buildUpon()
-                                .setUri(resolved.url)
-                                .setCustomCacheKey(mediaId)
-                                .build()
-                            progressiveFactory.createMediaSource(directItem)
-                        }
+                    val source = if (resolved.isHls) {
+                        val hlsItem = mediaItem.buildUpon()
+                            .setUri(resolved.url)
+                            .setMimeType(MimeTypes.APPLICATION_M3U8)
+                            .build()
+                        hlsFactory.createMediaSource(hlsItem)
+                    } else {
+                        val directItem = mediaItem.buildUpon()
+                            .setUri(resolved.url)
+                            .setCustomCacheKey(mediaId)
+                            .build()
+                        progressiveFactory.createMediaSource(directItem)
                     }
                     activeMediaSource = source
                     prepareChildSource(null, source)
@@ -147,7 +136,6 @@ class LazyYoutubeMediaSourceFactory(
     private val dataSourceManager: DataSourceManager,
     private val progressiveFactory: ProgressiveMediaSource.Factory,
     private val hlsFactory: HlsMediaSource.Factory,
-    private val sabrFactory: ProgressiveMediaSource.Factory,
 ) : MediaSource.Factory {
 
     override fun setDrmSessionManagerProvider(drmSessionManagerProvider: DrmSessionManagerProvider) = this
@@ -160,7 +148,6 @@ class LazyYoutubeMediaSourceFactory(
             dataSourceManager = dataSourceManager,
             progressiveFactory = progressiveFactory,
             hlsFactory = hlsFactory,
-            sabrFactory = sabrFactory,
         )
     }
 }

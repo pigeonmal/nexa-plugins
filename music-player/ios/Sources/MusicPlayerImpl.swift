@@ -335,4 +335,8 @@ public final class MusicPlayerImpl: MusicPlayerSpec {
     public var onSleepTimerEnded: (() -> Void)?
     public var onProgressChanged: ((Double, Double, Double) -> Void)?
     public var onEnded: (() -> Void)?
+    public var onResolveStream: (@Sendable (String) async -> String?)? {
+        get { MusicPlayerBridge.shared.onResolveStream }
+        set { MusicPlayerBridge.shared.onResolveStream = newValue }
+    }
 }

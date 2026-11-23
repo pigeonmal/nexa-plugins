@@ -43,6 +43,11 @@ public class MusicPlayerImpl : MusicPlayerSpec {
     override var onSleepTimerEnded: (() -> Unit)? = null
     override var onProgressChanged: ((Double, Double, Double) -> Unit)? = null
     override var onEnded: (() -> Unit)? = null
+    override var onResolveStream: (suspend (String) -> String?)?
+        get() = MusicPlayerBridge.onResolveStream
+        set(value) {
+            MusicPlayerBridge.onResolveStream = value
+        }
 
     private val isServiceReady: Boolean
         get() = musicService != null && MusicEngine.isRunning

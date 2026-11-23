@@ -97,6 +97,9 @@ object MusicPlayerBridge {
     var customResolver: MusicStreamResolver? = null
 
     @Volatile
+    var onResolveStream: (suspend (String) -> String?)? = null
+
+    @Volatile
     var youtubeCookie: String? = null
         private set
 
@@ -111,6 +114,17 @@ object MusicPlayerBridge {
 
     suspend fun resolve(context: Context, trackId: String, isMetered: Boolean = false): MusicResolvedStream {
         customResolver?.let { return it.resolve(trackId) }
+
+        onResolveStream?.let { resolver ->
+            val streamUrl = resolver(trackId)
+            if (!streamUrl.isNullOrBlank()) {
+                val isHls = streamUrl.contains(".m3u8") || streamUrl.contains("manifest/hls")
+                return MusicResolvedStream(
+                    url = streamUrl,
+                    isHls = isHls,
+                )
+            }
+        }
 
         if (ExtractorBridgeHolder.isAvailable) {
             return resolveViaYoutubeExtractor(context, trackId, isMetered)

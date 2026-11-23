@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @objc public protocol NexaDynamicStreamResolver: AnyObject {
     @objc static func resolveStream(
@@ -39,6 +42,7 @@ public final class MusicPlayerBridge {
     public static let shared = MusicPlayerBridge()
 
     public var customResolver: (any MusicStreamResolver)?
+    public var onResolveStream: (@Sendable (String) async -> String?)?
     public private(set) var youtubeCookie: String?
     public private(set) var youtubeVisitorData: String?
 
@@ -54,6 +58,32 @@ public final class MusicPlayerBridge {
     public func resolve(trackId: String) async throws -> MusicResolvedTrackStream {
         if let customResolver {
             return try await customResolver.resolve(trackId: trackId)
+        }
+
+        if let onResolveStream = self.onResolveStream {
+            #if canImport(UIKit)
+            var bgTaskId: UIBackgroundTaskIdentifier = .invalid
+            bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "MusicResolveStream") {
+                if bgTaskId != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTaskId)
+                    bgTaskId = .invalid
+                }
+            }
+            defer {
+                if bgTaskId != .invalid {
+                    UIApplication.shared.endBackgroundTask(bgTaskId)
+                    bgTaskId = .invalid
+                }
+            }
+            #endif
+
+            if let streamUrl = await onResolveStream(trackId), !streamUrl.isEmpty {
+                let isHls = streamUrl.contains(".m3u8") || streamUrl.contains("manifest/hls")
+                return MusicResolvedTrackStream(
+                    streamURL: streamUrl,
+                    isHls: isHls
+                )
+            }
         }
 
         if let resolverClass = NSClassFromString("NexaYoutubeStreamResolver") as? NexaDynamicStreamResolver.Type {

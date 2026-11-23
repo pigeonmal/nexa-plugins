@@ -2,6 +2,7 @@ package dev.nexa.music
 
 import android.content.Context
 import java.io.IOException
+import java.lang.reflect.Method
 
 data class MusicResolvedStream(
     val url: String,
@@ -19,6 +20,76 @@ data class MusicResolvedStream(
 
 interface MusicStreamResolver {
     suspend fun resolve(trackId: String): MusicResolvedStream
+}
+
+private object ExtractorBridgeHolder {
+    val isAvailable: Boolean by lazy {
+        runCatching { Class.forName("dev.nexa.youtube.YoutubeExtractor") }.isSuccess
+    }
+
+    val extractorClass: Class<*>? by lazy {
+        runCatching { Class.forName("dev.nexa.youtube.YoutubeExtractor") }.getOrNull()
+    }
+
+    val audioQualityAuto: Any? by lazy {
+        runCatching {
+            Class.forName("dev.nexa.youtube.AudioQuality").getField("AUTO").get(null)
+        }.getOrNull()
+    }
+
+    val videoQualityClass: Class<*>? by lazy {
+        runCatching { Class.forName("dev.nexa.youtube.VideoQuality") }.getOrNull()
+    }
+
+    val configureMethod: Method? by lazy {
+        runCatching {
+            extractorClass?.getMethod("configure", Context::class.java)
+        }.getOrNull()
+    }
+
+    val extractMethod: Method? by lazy {
+        runCatching {
+            val qualityClass = Class.forName("dev.nexa.youtube.AudioQuality")
+            val vqClass = checkNotNull(videoQualityClass)
+            extractorClass?.getMethod(
+                "extract",
+                String::class.java,
+                String::class.java,
+                qualityClass,
+                vqClass,
+                Boolean::class.javaPrimitiveType,
+                String::class.java,
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+                String::class.java,
+            )
+        }.getOrNull()
+    }
+
+    val recordPlaybackFailureMethod: Method? by lazy {
+        runCatching {
+            extractorClass?.getMethod(
+                "recordPlaybackFailure",
+                String::class.java,
+                String::class.java,
+                String::class.java,
+                String::class.java,
+            )
+        }.getOrNull()
+    }
+
+    val clearCachedPlaybackTrackMethod: Method? by lazy {
+        runCatching {
+            extractorClass?.getMethod("clearCachedPlayback", String::class.java)
+        }.getOrNull()
+    }
+
+    val clearCachedPlaybackAllMethod: Method? by lazy {
+        runCatching {
+            extractorClass?.getMethod("clearCachedPlayback")
+        }.getOrNull()
+    }
 }
 
 object MusicPlayerBridge {
@@ -41,12 +112,7 @@ object MusicPlayerBridge {
     suspend fun resolve(context: Context, trackId: String, isMetered: Boolean = false): MusicResolvedStream {
         customResolver?.let { return it.resolve(trackId) }
 
-        // Check if dev.nexa.youtube.YoutubeExtractor is on classpath
-        val extractorClass = runCatching {
-            Class.forName("dev.nexa.youtube.YoutubeExtractor")
-        }.getOrNull()
-
-        if (extractorClass != null) {
+        if (ExtractorBridgeHolder.isAvailable) {
             return resolveViaYoutubeExtractor(context, trackId, isMetered)
         }
 
@@ -56,28 +122,17 @@ object MusicPlayerBridge {
     }
 
     private fun resolveViaYoutubeExtractor(context: Context, trackId: String, isMetered: Boolean): MusicResolvedStream {
-        val extractorClass = Class.forName("dev.nexa.youtube.YoutubeExtractor")
-
-        runCatching {
-            extractorClass.getMethod("configure", Context::class.java).invoke(null, context)
+        val extractMethod = checkNotNull(ExtractorBridgeHolder.extractMethod) {
+            "YoutubeExtractor.extract method not found"
+        }
+        val autoQuality = checkNotNull(ExtractorBridgeHolder.audioQualityAuto) {
+            "AudioQuality.AUTO not found"
         }
 
-        val qualityClass = Class.forName("dev.nexa.youtube.AudioQuality")
-        val autoQuality = qualityClass.getField("AUTO").get(null)
-
-        val extractMethod = extractorClass.getMethod(
-            "extract",
-            String::class.java,
-            String::class.java,
-            qualityClass,
-            Class.forName("dev.nexa.youtube.VideoQuality"),
-            Boolean::class.javaPrimitiveType,
-            String::class.java,
-            String::class.java,
-            Boolean::class.javaPrimitiveType,
-            Boolean::class.javaPrimitiveType,
-            String::class.java,
-        )
+        // Configure once
+        runCatching {
+            ExtractorBridgeHolder.configureMethod?.invoke(null, context)
+        }
 
         val playbackData = extractMethod.invoke(
             null,
@@ -93,23 +148,26 @@ object MusicPlayerBridge {
             null,
         ) ?: throw IOException("Empty playback data for $trackId")
 
-        val audioStream = playbackData.javaClass.getMethod("getAudioStream").invoke(playbackData)
+        val pClass = playbackData.javaClass
+        val audioStream = pClass.getMethod("getAudioStream").invoke(playbackData)
             ?: throw IOException("No audio stream for $trackId")
-        val streamUrl = audioStream.javaClass.getMethod("getStreamUrl").invoke(audioStream) as String
-        val isHls = audioStream.javaClass.getMethod("isHls").invoke(audioStream) as Boolean
-        val isSabr = audioStream.javaClass.getMethod("isSabr").invoke(audioStream) as Boolean
-        @Suppress("UNCHECKED_CAST")
-        val headers = (audioStream.javaClass.getMethod("getRequestHeaders").invoke(audioStream) as? Map<String, String>) ?: emptyMap()
-        val rangeChunkSizeBytes = audioStream.javaClass.getMethod("getRangeChunkSizeBytes").invoke(audioStream) as Long
 
-        val format = audioStream.javaClass.getMethod("getFormat").invoke(audioStream)
+        val aClass = audioStream.javaClass
+        val streamUrl = aClass.getMethod("getStreamUrl").invoke(audioStream) as String
+        val isHls = aClass.getMethod("isHls").invoke(audioStream) as Boolean
+        val isSabr = aClass.getMethod("isSabr").invoke(audioStream) as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val headers = (aClass.getMethod("getRequestHeaders").invoke(audioStream) as? Map<String, String>) ?: emptyMap()
+        val rangeChunkSizeBytes = aClass.getMethod("getRangeChunkSizeBytes").invoke(audioStream) as Long
+
+        val format = aClass.getMethod("getFormat").invoke(audioStream)
         val loudnessDb = format?.let { it.javaClass.getMethod("getLoudnessDb").invoke(it) as? Double }
         val itag = (format?.let { it.javaClass.getMethod("getItag").invoke(it) as? Int }) ?: 0
 
-        val expiresInSec = playbackData.javaClass.getMethod("getStreamExpiresInSeconds").invoke(playbackData) as Long
-        val clientName = playbackData.javaClass.getMethod("getClientName").invoke(playbackData) as String
+        val expiresInSec = pClass.getMethod("getStreamExpiresInSeconds").invoke(playbackData) as Long
+        val clientName = pClass.getMethod("getClientName").invoke(playbackData) as String
 
-        val videoDetails = playbackData.javaClass.getMethod("getVideoDetails").invoke(playbackData)
+        val videoDetails = pClass.getMethod("getVideoDetails").invoke(playbackData)
         val lengthSecondsStr = videoDetails?.let { it.javaClass.getMethod("getLengthSeconds").invoke(it) as? String }
         val durationSeconds = lengthSecondsStr?.toDoubleOrNull()
 
@@ -129,24 +187,22 @@ object MusicPlayerBridge {
 
     fun recordPlaybackFailure(trackId: String, clientName: String) {
         runCatching {
-            val extractorClass = Class.forName("dev.nexa.youtube.YoutubeExtractor")
-            extractorClass.getMethod(
-                "recordPlaybackFailure",
-                String::class.java,
-                String::class.java,
-                String::class.java,
-                String::class.java,
-            ).invoke(null, trackId, clientName, youtubeCookie, youtubeVisitorData)
+            ExtractorBridgeHolder.recordPlaybackFailureMethod?.invoke(
+                null,
+                trackId,
+                clientName,
+                youtubeCookie,
+                youtubeVisitorData,
+            )
         }
     }
 
     fun clearCachedPlayback(trackId: String? = null) {
         runCatching {
-            val extractorClass = Class.forName("dev.nexa.youtube.YoutubeExtractor")
             if (trackId != null) {
-                extractorClass.getMethod("clearCachedPlayback", String::class.java).invoke(null, trackId)
+                ExtractorBridgeHolder.clearCachedPlaybackTrackMethod?.invoke(null, trackId)
             } else {
-                extractorClass.getMethod("clearCachedPlayback").invoke(null)
+                ExtractorBridgeHolder.clearCachedPlaybackAllMethod?.invoke(null)
             }
         }
     }

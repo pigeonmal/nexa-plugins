@@ -29,7 +29,7 @@ public final class YoutubeCipher {
         }
     }
 
-    private var scriptCache: [String: String] = [:]
+    private var operationsCache: [String: [Operation]] = [:]
 
     private init() {}
 
@@ -67,15 +67,15 @@ public final class YoutubeCipher {
     }
 
     public func decipher(playerUrl: String, signature: String) async throws -> String {
-        let code: String
-        if let cached = scriptCache[playerUrl] {
-            code = cached
+        let operations: [Operation]
+        if let cached = operationsCache[playerUrl] {
+            operations = cached
         } else {
-            code = try await fetchScript(playerUrl: playerUrl)
-            scriptCache[playerUrl] = code
+            let code = try await fetchScript(playerUrl: playerUrl)
+            operations = try parseOperations(code: code)
+            operationsCache[playerUrl] = operations
         }
 
-        let operations = try parseOperations(code: code)
         var chars = Array(signature)
         for op in operations {
             op.apply(to: &chars)

@@ -58,7 +58,10 @@ public final class MusicPlayerBridge {
 
         if let resolverClass = NSClassFromString("NexaYoutubeStreamResolver") as? NexaDynamicStreamResolver.Type {
             return try await withCheckedThrowingContinuation { continuation in
+                var didResume = false
                 resolverClass.resolveStream(videoId: trackId) { streamUrl, headers, isHls, loudness, duration, errorMsg in
+                    guard !didResume else { return }
+                    didResume = true
                     if let streamUrl {
                         let swiftHeaders = (headers as? [String: String]) ?? [:]
                         let stream = MusicResolvedTrackStream(

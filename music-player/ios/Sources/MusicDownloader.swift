@@ -94,6 +94,9 @@ final class MusicDownloader {
             } catch is CancellationError {
                 try? self.fileManager.removeItem(at: tempURL)
                 throw MusicPlayerError.taskCancelled
+            } catch let urlError as URLError where urlError.code == .cancelled {
+                try? self.fileManager.removeItem(at: tempURL)
+                throw MusicPlayerError.taskCancelled
             } catch let error as MusicPlayerError {
                 try? self.fileManager.removeItem(at: tempURL)
                 throw error
@@ -109,6 +112,8 @@ final class MusicDownloader {
         do {
             return try await task.value
         } catch is CancellationError {
+            throw .taskCancelled
+        } catch let urlError as URLError where urlError.code == .cancelled {
             throw .taskCancelled
         } catch let err as MusicPlayerError {
             throw err

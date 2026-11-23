@@ -227,6 +227,13 @@ internal class RangeChunkDataSource(
             responseBytesRemaining = actualBytes
         } else {
             val message = conn.responseMessage.orEmpty()
+            val errorBody = runCatching {
+                conn.errorStream?.use { input ->
+                    val buf = ByteArray(4096)
+                    val count = input.read(buf)
+                    if (count > 0) buf.copyOf(count) else ByteArray(0)
+                }
+            }.getOrNull() ?: ByteArray(0)
             conn.disconnect()
             throw HttpDataSource.InvalidResponseCodeException(
                 responseCode,
@@ -234,7 +241,7 @@ internal class RangeChunkDataSource(
                 null,
                 responseHeaders,
                 spec,
-                ByteArray(0),
+                errorBody,
             )
         }
 

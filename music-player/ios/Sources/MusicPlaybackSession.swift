@@ -103,6 +103,7 @@ public final class MusicPlaybackSession: NSObject {
     private var consecutiveErrors: Double = 0
     private var resourceLoader: AudioURLSessionResourceLoader?
     private var volumeObservation: NSKeyValueObservation?
+    private let artworkCache = NSCache<NSURL, UIImage>()
 
     override private init() {
         self.player = AVPlayer()
@@ -271,7 +272,6 @@ public final class MusicPlaybackSession: NSObject {
                 }
 
                 self.onProgressChanged?(self.currentTime, self.bufferedTime, self.duration)
-                self.updateNowPlayingProgress()
             }
         }
     }
@@ -331,6 +331,8 @@ public final class MusicPlaybackSession: NSObject {
 
         let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 30.0
+        item.canUseNetworkResourcesForLiveStreamingWhilePaused = false
         observeItem(item)
         player.replaceCurrentItem(with: item)
         state = .buffering
@@ -453,6 +455,8 @@ public final class MusicPlaybackSession: NSObject {
         }
 
         let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 30.0
+        item.canUseNetworkResourcesForLiveStreamingWhilePaused = false
 
         // Audio normalization if configured
         if config.audioNormalization, let loudnessDb = track.extra?.loudnessDb {
@@ -723,15 +727,23 @@ public final class MusicPlaybackSession: NSObject {
 
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 
-        // Load artwork asynchronously
+        // Load artwork asynchronously with caching
         if let artUrl = URL(string: track.artworkUri), !track.artworkUri.isEmpty {
-            Task {
-                if let (data, _) = try? await URLSession.shared.data(from: artUrl),
-                   let image = UIImage(data: data) {
-                    var currentInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
-                    let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                    currentInfo[MPMediaItemPropertyArtwork] = artwork
-                    MPNowPlayingInfoCenter.default().nowPlayingInfo = currentInfo
+            if let cachedImage = artworkCache.object(forKey: artUrl as NSURL) {
+                var currentInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+                let artwork = MPMediaItemArtwork(boundsSize: cachedImage.size) { _ in cachedImage }
+                currentInfo[MPMediaItemPropertyArtwork] = artwork
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = currentInfo
+            } else {
+                Task {
+                    if let (data, _) = try? await NexaNetwork.sharedURLSession.data(from: artUrl),
+                       let image = UIImage(data: data) {
+                        self.artworkCache.setObject(image, forKey: artUrl as NSURL)
+                        var currentInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+                        let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                        currentInfo[MPMediaItemPropertyArtwork] = artwork
+                        MPNowPlayingInfoCenter.default().nowPlayingInfo = currentInfo
+                    }
                 }
             }
         }

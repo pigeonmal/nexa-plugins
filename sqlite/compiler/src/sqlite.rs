@@ -2083,7 +2083,7 @@ fn inspect_nodes(
                         inspect_nodes(sidebar, environment, inspect, structs)?;
                         inspect_nodes(detail, environment, inspect, structs)?;
                     }
-                    ast::ChildBody::Rows(rows) => {
+                    ast::ChildBody::Rows(rows) | ast::ChildBody::ForEachRows(rows) => {
                         inspect_nodes(&rows.children, environment, inspect, structs)?;
                     }
                 }
@@ -2109,7 +2109,10 @@ fn inspect_nodes(
                                 structs,
                             )?;
                         }
-                        ast::ModifierBody::Nodes(children) => {
+                        ast::ModifierBody::Nodes(children)
+                        | ast::ModifierBody::BoundNodes {
+                            nodes: children, ..
+                        } => {
                             inspect_nodes(children, environment, inspect, structs)?;
                         }
                     }

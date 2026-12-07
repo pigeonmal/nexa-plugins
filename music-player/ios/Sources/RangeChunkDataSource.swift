@@ -5,15 +5,22 @@ import UniformTypeIdentifiers
 /// Feeds AVPlayer through Nexa's shared URLSession while retaining native decoding.
 @MainActor
 final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegate {
-    private static let chunkSize = 1024 * 1024
+    private static let defaultChunkSize = 1024 * 1024
+    private static let maximumChunkSize = 10 * 1024 * 1024
+    private static let responseBufferSize = 64 * 1024
+    private static let maximumManifestSize = 4 * 1024 * 1024
     private let headers: [String: String]
     private let isHLS: Bool
+    private let chunkSize: Int64
     private let session: URLSession
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(headers: [String: String], isHLS: Bool) {
+    init(headers: [String: String], isHLS: Bool, chunkSizeBytes: Int64 = 1_048_576) {
         self.headers = headers
         self.isHLS = isHLS
+        self.chunkSize = chunkSizeBytes > 0
+            ? min(chunkSizeBytes, Int64(Self.maximumChunkSize))
+            : Int64(Self.defaultChunkSize)
         session = NexaNetwork.sharedURLSession
         super.init()
     }
@@ -75,11 +82,27 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
         source: URL
     ) async throws {
         var request = makeRequest(source)
+        request.httpMethod = "HEAD"
+        let (_, headResponse) = try await session.data(for: request)
+        if let response = headResponse as? HTTPURLResponse,
+           (200..<300).contains(response.statusCode),
+           response.expectedContentLength >= 0 {
+            applyContentInformation(content, response: response, fallbackLength: nil)
+            return
+        }
+
+        request = makeRequest(source)
         request.httpMethod = "GET"
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        let (_, response) = try await session.data(for: request)
+        let (location, response) = try await session.download(for: request)
+        defer { try? FileManager.default.removeItem(at: location) }
         guard let response = response as? HTTPURLResponse,
-              (200..<300).contains(response.statusCode) else { throw ResourceLoaderError.badResponse }
+              (200..<300).contains(response.statusCode) else {
+            throw ResourceLoaderError.badResponse
+        }
+        if response.statusCode == 206, try fileLength(at: location) != 1 {
+            throw ResourceLoaderError.badResponse
+        }
         applyContentInformation(content, response: response, fallbackLength: nil)
     }
 
@@ -96,42 +119,85 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
 
         repeat {
             try Task.checkCancellation()
-            let size = playlistRequest ? 0 : min(Int64(Self.chunkSize), max(1, targetLength - sent))
+            let size = playlistRequest ? 0 : min(chunkSize, max(1, targetLength - sent))
             var request = makeRequest(source)
             request.httpMethod = "GET"
             if !playlistRequest {
                 request.setValue("bytes=\(offset)-\(offset + size - 1)", forHTTPHeaderField: "Range")
+                request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
             }
-            let (rawData, response) = try await session.data(for: request)
+            let (location, response) = try await session.download(for: request)
+            defer { try? FileManager.default.removeItem(at: location) }
             guard let response = response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode) else { throw ResourceLoaderError.badResponse }
 
-            let rangedResponse = response.statusCode == 206
-            if !playlistRequest {
-                guard rangedResponse,
-                      let range = Self.contentRange(response),
-                      range.start == offset else { throw ResourceLoaderError.invalidRange }
-            }
             applyContentInformation(content, response: response, fallbackLength: nil)
 
-            var data = rawData
-            if playlistRequest, data.starts(with: Data("#EXTM3U".utf8)) {
-                data = rewritePlaylist(data, baseURL: source)
+            let responseLength = try fileLength(at: location)
+            guard responseLength > 0 else { throw ResourceLoaderError.invalidRange }
+            if playlistRequest {
+                guard responseLength <= Self.maximumManifestSize else { throw ResourceLoaderError.invalidRange }
+                let rawData = try Data(contentsOf: location, options: .mappedIfSafe)
+                let data = rawData.starts(with: Data("#EXTM3U".utf8))
+                    ? rewritePlaylist(rawData, baseURL: source)
+                    : rawData
                 content?.contentLength = Int64(data.count)
-            } else if rangedResponse, let range = Self.contentRange(response) {
-                let expectedLength = min(size, range.end - range.start + 1)
-                if Int64(data.count) > expectedLength {
-                    data = data.prefix(Int(expectedLength))
-                }
+                dataRequest.respond(with: data)
+                sent += Int64(data.count)
+                break
             }
 
-            guard !data.isEmpty else { break }
-            dataRequest.respond(with: data)
-            sent += Int64(data.count)
-            offset += Int64(data.count)
-
-            if playlistRequest || Int64(data.count) < size { break }
+            if response.statusCode == 206 {
+                guard let range = Self.contentRange(response),
+                      range.start == offset,
+                      range.end >= range.start,
+                      range.end < offset + size,
+                      responseLength == range.end - range.start + 1 else {
+                    throw ResourceLoaderError.invalidRange
+                }
+                let delivered = min(responseLength, max(0, targetLength - sent))
+                try respond(from: location, fileOffset: 0, byteCount: delivered, to: dataRequest)
+                sent += delivered
+                offset += delivered
+                if responseLength < size, range.total.map({ range.end + 1 >= $0 }) != false { break }
+            } else if response.statusCode == 200, offset == 0 {
+                let delivered = min(responseLength, max(0, targetLength - sent))
+                try respond(from: location, fileOffset: 0, byteCount: delivered, to: dataRequest)
+                sent += delivered
+                offset += delivered
+                break
+            } else {
+                throw ResourceLoaderError.invalidRange
+            }
         } while sent < targetLength
+    }
+
+    private func respond(
+        from file: URL,
+        fileOffset: Int64,
+        byteCount: Int64,
+        to dataRequest: AVAssetResourceLoadingDataRequest
+    ) throws {
+        guard byteCount > 0 else { throw ResourceLoaderError.invalidRange }
+        let input = try FileHandle(forReadingFrom: file)
+        defer { try? input.close() }
+        try input.seek(toOffset: UInt64(fileOffset))
+        var remaining = byteCount
+        while remaining > 0 {
+            try Task.checkCancellation()
+            let requested = Int(min(Int64(Self.responseBufferSize), remaining))
+            guard let data = try input.read(upToCount: requested), !data.isEmpty else {
+                throw ResourceLoaderError.invalidRange
+            }
+            dataRequest.respond(with: data)
+            remaining -= Int64(data.count)
+        }
+    }
+
+    private func fileLength(at url: URL) throws -> Int64 {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard let size = attributes[.size] as? NSNumber else { throw ResourceLoaderError.invalidRange }
+        return size.int64Value
     }
 
     private func makeRequest(_ source: URL) -> URLRequest {

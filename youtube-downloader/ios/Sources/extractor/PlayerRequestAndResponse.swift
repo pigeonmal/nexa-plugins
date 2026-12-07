@@ -191,9 +191,24 @@ public enum PlayerResponseParser {
         let hlsUrl = streaming["hlsManifestUrl"] as? String
         let sabrBootstrap = SabrBootstrapFactory.createFromRoot(root: root)
 
-        var candidates = directCandidates
-        if candidates.isEmpty, let hls = hlsUrl, !hls.isEmpty {
-            candidates.append(
+        let candidates: [StreamCandidate]
+        if !directCandidates.isEmpty {
+            candidates = directCandidates
+        } else if let hls = hlsUrl, !hls.isEmpty {
+            var hlsCandidates: [StreamCandidate] = []
+            hlsCandidates += await parseStreamCandidates(
+                streaming["formats"] as? [[String: Any]],
+                root: root,
+                fallbackURL: hls,
+                isHls: true
+            )
+            hlsCandidates += await parseStreamCandidates(
+                streaming["adaptiveFormats"] as? [[String: Any]],
+                root: root,
+                fallbackURL: hls,
+                isHls: true
+            )
+            candidates = hlsCandidates.isEmpty ? [
                 StreamCandidate(
                     url: hls,
                     itag: 234,
@@ -208,7 +223,26 @@ public enum PlayerResponseParser {
                     isVideo: false,
                     isHls: true
                 )
+            ] : hlsCandidates
+        } else if let sabrBootstrap {
+            var sabrCandidates: [StreamCandidate] = []
+            sabrCandidates += await parseStreamCandidates(
+                streaming["formats"] as? [[String: Any]],
+                root: root,
+                fallbackURL: sabrBootstrap.serverAbrStreamingUrl,
+                isSabr: true,
+                sabrUstreamerConfig: sabrBootstrap.videoPlaybackUstreamerConfig
             )
+            sabrCandidates += await parseStreamCandidates(
+                streaming["adaptiveFormats"] as? [[String: Any]],
+                root: root,
+                fallbackURL: sabrBootstrap.serverAbrStreamingUrl,
+                isSabr: true,
+                sabrUstreamerConfig: sabrBootstrap.videoPlaybackUstreamerConfig
+            )
+            candidates = sabrCandidates
+        } else {
+            candidates = []
         }
 
         guard !candidates.isEmpty else {
@@ -260,7 +294,40 @@ public enum PlayerResponseParser {
         )
     }
 
-    private static func parseStreamCandidate(format: [String: Any], root: [String: Any]) async -> StreamCandidate? {
+    private static func parseStreamCandidates(
+        _ formats: [[String: Any]]?,
+        root: [String: Any],
+        fallbackURL: String,
+        isHls: Bool = false,
+        isSabr: Bool = false,
+        sabrUstreamerConfig: String? = nil
+    ) async -> [StreamCandidate] {
+        guard let formats else { return [] }
+        var parsed: [StreamCandidate] = []
+        parsed.reserveCapacity(formats.count)
+        for format in formats {
+            if let candidate = await parseStreamCandidate(
+                format: format,
+                root: root,
+                fallbackURL: fallbackURL,
+                isHls: isHls,
+                isSabr: isSabr,
+                sabrUstreamerConfig: sabrUstreamerConfig
+            ) {
+                parsed.append(candidate)
+            }
+        }
+        return parsed
+    }
+
+    private static func parseStreamCandidate(
+        format: [String: Any],
+        root: [String: Any],
+        fallbackURL: String? = nil,
+        isHls: Bool = false,
+        isSabr: Bool = false,
+        sabrUstreamerConfig: String? = nil
+    ) async -> StreamCandidate? {
         var directUrl = format["url"] as? String
         let cipherPayload = (format["signatureCipher"] as? String) ?? (format["cipher"] as? String)
 
@@ -268,16 +335,18 @@ public enum PlayerResponseParser {
             directUrl = await YoutubeCipher.shared.resolveUrl(cipher: cipher, root: root)
         }
 
-        guard let url = directUrl, !url.isEmpty else { return nil }
+        guard let url = directUrl ?? fallbackURL, !url.isEmpty else { return nil }
 
         let mimeTypeRaw = format["mimeType"] as? String ?? ""
-        let mimeType = mimeTypeRaw.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        let parsedMimeType = mimeTypeRaw.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        let mimeType = isHls && parsedMimeType.isEmpty ? "application/x-mpegURL" : parsedMimeType
         var codecs: String?
         if let range1 = mimeTypeRaw.range(of: "codecs=\""), let range2 = mimeTypeRaw[range1.upperBound...].range(of: "\"") {
             codecs = String(mimeTypeRaw[range1.upperBound..<range2.lowerBound])
         }
 
-        let isAudio = mimeType.hasPrefix("audio/") || format["audioQuality"] != nil || format["audioSampleRate"] != nil
+        let isAudio = mimeType.hasPrefix("audio/") || (isHls && !mimeType.hasPrefix("video/"))
+            || format["audioQuality"] != nil || format["audioSampleRate"] != nil
         let isVideo = mimeType.hasPrefix("video/")
         let itag = (format["itag"] as? NSNumber)?.int32Value ?? 0
         let bitrate = (format["bitrate"] as? NSNumber)?.int64Value ?? 0
@@ -310,8 +379,9 @@ public enum PlayerResponseParser {
             audioChannels: channels,
             isAudio: isAudio,
             isVideo: isVideo,
-            isHls: false,
-            isSabr: false
+            isHls: isHls,
+            isSabr: isSabr,
+            sabrUstreamerConfig: sabrUstreamerConfig
         )
     }
 }

@@ -34,8 +34,8 @@ public final class MusicPlayerImpl: MusicPlayerSpec {
         session.onSleepTimerEnded = { [weak self] in
             self?.onSleepTimerEnded?()
         }
-        session.onProgressChanged = { [weak self] pos, buf, dur in
-            self?.onProgressChanged?(pos, buf, dur)
+        session.onProgressChanged = { [weak self] pos, dur, buf in
+            self?.onProgressChanged?(pos, dur, buf)
         }
         session.onEnded = { [weak self] in
             self?.onEnded?()
@@ -143,7 +143,11 @@ public final class MusicPlayerImpl: MusicPlayerSpec {
     }
 
     public func getProgress() -> PlaybackProgress {
-        PlaybackProgress(position: session.currentTime, duration: session.duration, buffered: session.bufferedTime)
+        PlaybackProgress(
+            position: session.currentTime * 1000.0,
+            duration: session.duration * 1000.0,
+            buffered: session.bufferedTime * 1000.0
+        )
     }
 
     public func getVolume() -> Double {
@@ -282,11 +286,12 @@ public final class MusicPlayerImpl: MusicPlayerSpec {
     }
 
     public func getDeviceVolume() -> Double {
-        Double(AVAudioSession.sharedInstance().outputVolume)
+        Double(AVAudioSession.sharedInstance().outputVolume) * 100.0
     }
 
     public func setDeviceVolume(_ volume: Double) {
-        session.volume = volume
+        // iOS exposes the hardware volume as a read-only value. Keep this method
+        // side-effect free instead of changing app playback volume by mistake.
     }
 
     public func updateMetadata(_ title: String, _ artist: String?, _ album: String?) {

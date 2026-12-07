@@ -170,5 +170,4 @@ native class MusicPlayer {
     event sleepTimerEnded()
     event progressChanged(position: Float64, duration: Float64, buffered: Float64)
     event ended()
-    event resolveStream(trackId: String) -> String?
 }

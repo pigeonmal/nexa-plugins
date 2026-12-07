@@ -19,6 +19,7 @@ public struct YouTubeClient: Sendable {
     public let useWebPoTokens: Bool
     public let requirePoToken: Bool
     public let recommendPoToken: Bool
+    public let poTokenBinding: PoTokenBindingKind
     public let includeUserAgentInContext: Bool
     public let useMusicPlayerEndpoint: Bool
     public let skipPlayerResponseValidation: Bool
@@ -42,6 +43,7 @@ public struct YouTubeClient: Sendable {
         useWebPoTokens: Bool = false,
         requirePoToken: Bool = false,
         recommendPoToken: Bool = false,
+        poTokenBinding: PoTokenBindingKind = .videoID,
         includeUserAgentInContext: Bool = false,
         useMusicPlayerEndpoint: Bool = false,
         skipPlayerResponseValidation: Bool = false
@@ -64,6 +66,7 @@ public struct YouTubeClient: Sendable {
         self.useWebPoTokens = useWebPoTokens
         self.requirePoToken = requirePoToken
         self.recommendPoToken = recommendPoToken
+        self.poTokenBinding = poTokenBinding
         self.includeUserAgentInContext = includeUserAgentInContext
         self.useMusicPlayerEndpoint = useMusicPlayerEndpoint
         self.skipPlayerResponseValidation = skipPlayerResponseValidation

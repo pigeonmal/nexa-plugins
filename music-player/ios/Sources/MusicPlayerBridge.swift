@@ -3,33 +3,43 @@ import Foundation
 import UIKit
 #endif
 
-@objc public protocol NexaDynamicStreamResolver: AnyObject {
-    @objc static func resolveStream(
-        videoId: String,
-        completion: @escaping (String?, NSDictionary?, Bool, NSNumber?, NSNumber?, String?) -> Void
-    )
-    @objc optional static func setAuth(cookie: String?, visitorData: String?)
-}
-
 public struct MusicResolvedTrackStream: Sendable {
     public let streamURL: String
     public let headers: [String: String]
     public let isHls: Bool
     public let loudnessDb: Double?
     public let durationSeconds: Double?
+    public let rangeChunkSizeBytes: Int64
+    public let isSabr: Bool
+    public let sabrUstreamerConfig: String?
+    public let itag: Int32?
+    public let clientName: String?
+    public let streamExpiresInSeconds: Int32?
 
     public init(
         streamURL: String,
         headers: [String: String] = [:],
         isHls: Bool = false,
         loudnessDb: Double? = nil,
-        durationSeconds: Double? = nil
+        durationSeconds: Double? = nil,
+        rangeChunkSizeBytes: Int64 = 0,
+        isSabr: Bool = false,
+        sabrUstreamerConfig: String? = nil,
+        itag: Int32? = nil,
+        clientName: String? = nil,
+        streamExpiresInSeconds: Int32? = nil
     ) {
         self.streamURL = streamURL
         self.headers = headers
         self.isHls = isHls
         self.loudnessDb = loudnessDb
         self.durationSeconds = durationSeconds
+        self.rangeChunkSizeBytes = rangeChunkSizeBytes
+        self.isSabr = isSabr
+        self.sabrUstreamerConfig = sabrUstreamerConfig
+        self.itag = itag
+        self.clientName = clientName
+        self.streamExpiresInSeconds = streamExpiresInSeconds
     }
 }
 
@@ -45,13 +55,47 @@ public final class MusicPlayerBridge {
     public var onResolveStream: (@Sendable (String) async -> String?)?
     public private(set) var youtubeCookie: String?
     public private(set) var youtubeVisitorData: String?
+    private let dataSourceManager = DataSourceManager()
 
     public func setYoutubeAuth(cookie: String?, visitorData: String?) {
+        guard youtubeCookie != cookie || youtubeVisitorData != visitorData else { return }
         self.youtubeCookie = cookie
         self.youtubeVisitorData = visitorData
+        dataSourceManager.clear()
 
-        if let resolverClass = NSClassFromString("NexaYoutubeStreamResolver") as? NexaDynamicStreamResolver.Type {
-            resolverClass.setAuth?(cookie: cookie, visitorData: visitorData)
+        if let resolver = youtubeResolver(), resolver.responds(to: NSSelectorFromString("setAuth:")) {
+            let auth = NSDictionary(dictionary: [
+                "cookie": cookie as Any? ?? NSNull(),
+                "visitorData": visitorData as Any? ?? NSNull()
+            ])
+            resolver.perform(NSSelectorFromString("setAuth:"), with: auth)
+        }
+    }
+
+    public func clearCachedPlayback(trackId: String) {
+        dataSourceManager.invalidate(trackId: trackId)
+        guard let resolver = youtubeResolver(), resolver.responds(to: NSSelectorFromString("clearCache:")) else { return }
+        resolver.perform(NSSelectorFromString("clearCache:"), with: NSDictionary(dictionary: ["videoId": trackId]))
+    }
+
+    public func reportPlaybackFailure(trackId: String, clientName: String?) {
+        dataSourceManager.invalidate(trackId: trackId)
+        guard let clientName,
+              let resolver = youtubeResolver(),
+              resolver.responds(to: NSSelectorFromString("reportPlaybackFailure:")) else { return }
+        resolver.perform(NSSelectorFromString("reportPlaybackFailure:"), with: NSDictionary(dictionary: [
+            "videoId": trackId,
+            "clientName": clientName,
+            "cookie": youtubeCookie as Any? ?? NSNull(),
+            "visitorData": youtubeVisitorData as Any? ?? NSNull()
+        ]))
+    }
+
+    public func prefetch(trackId: String) {
+        guard customResolver == nil else { return }
+        dataSourceManager.prefetch(trackId: trackId, cookie: youtubeCookie, visitorData: youtubeVisitorData) { [weak self] in
+            guard let self else { throw MusicPlayerError.playbackFailed(message: "Music player was released") }
+            return try await self.resolveUncached(trackId: trackId)
         }
     }
 
@@ -60,6 +104,17 @@ public final class MusicPlayerBridge {
             return try await customResolver.resolve(trackId: trackId)
         }
 
+        return try await dataSourceManager.resolve(
+            trackId: trackId,
+            cookie: youtubeCookie,
+            visitorData: youtubeVisitorData
+        ) { [weak self] in
+            guard let self else { throw MusicPlayerError.playbackFailed(message: "Music player was released") }
+            return try await self.resolveUncached(trackId: trackId)
+        }
+    }
+
+    private func resolveUncached(trackId: String) async throws -> MusicResolvedTrackStream {
         if let onResolveStream = self.onResolveStream {
             #if canImport(UIKit)
             var bgTaskId: UIBackgroundTaskIdentifier = .invalid
@@ -78,7 +133,7 @@ public final class MusicPlayerBridge {
             #endif
 
             if let streamUrl = await onResolveStream(trackId), !streamUrl.isEmpty {
-                let isHls = streamUrl.contains(".m3u8") || streamUrl.contains("manifest/hls")
+                let isHls = URL(string: streamUrl)?.isHLSPlaylist ?? false
                 return MusicResolvedTrackStream(
                     streamURL: streamUrl,
                     isHls: isHls
@@ -86,32 +141,11 @@ public final class MusicPlayerBridge {
             }
         }
 
-        if let resolverClass = NSClassFromString("NexaYoutubeStreamResolver") as? NexaDynamicStreamResolver.Type {
-            return try await withCheckedThrowingContinuation { continuation in
-                var didResume = false
-                resolverClass.resolveStream(videoId: trackId) { streamUrl, headers, isHls, loudness, duration, errorMsg in
-                    guard !didResume else { return }
-                    didResume = true
-                    if let streamUrl {
-                        let swiftHeaders = (headers as? [String: String]) ?? [:]
-                        let stream = MusicResolvedTrackStream(
-                            streamURL: streamUrl,
-                            headers: swiftHeaders,
-                            isHls: isHls,
-                            loudnessDb: loudness?.doubleValue,
-                            durationSeconds: duration?.doubleValue
-                        )
-                        continuation.resume(returning: stream)
-                    } else {
-                        let msg = errorMsg ?? "Unknown stream resolution error"
-                        continuation.resume(throwing: MusicPlayerError.playbackFailed(message: msg))
-                    }
-                }
-            }
-        }
+        return try await LazyYoutubeMediaSource.resolve(trackId: trackId)
+    }
 
-        throw MusicPlayerError.playbackFailed(
-            message: "Track URL is missing. Provide track.url or install dev.nexa.youtube-downloader to resolve '\(trackId)' by ID."
-        )
+    private func youtubeResolver() -> NSObject? {
+        guard let resolverClass = NSClassFromString("NexaYoutubeStreamResolver") as? NSObject.Type else { return nil }
+        return resolverClass.init()
     }
 }

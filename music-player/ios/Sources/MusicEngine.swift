@@ -66,8 +66,11 @@ public final class MusicPlaybackSession: NSObject {
         set {
             let old = MusicConfigStore.shared.config
             MusicConfigStore.shared.config = newValue
-            if old.audioNormalization != newValue.audioNormalization {
+            if old.audioNormalization != newValue.audioNormalization || old.skipSilence != newValue.skipSilence {
                 refreshCurrentAudioNormalization()
+            }
+            if old.pauseOnMute && !newValue.pauseOnMute {
+                clearDeviceMuteResume()
             }
         }
     }
@@ -102,9 +105,13 @@ public final class MusicPlaybackSession: NSObject {
     var resolutionGeneration: UInt64 = 0
     var resourceLoader: AudioURLSessionResourceLoader?
     var currentStreamInfo: MusicResolvedTrackStream?
+    var silenceSkipAudioTap: SilenceSkipAudioTap?
+    var audioEffectsGeneration: UInt64 = 0
     var pendingRetryPosition: Double?
     var volumeObservation: NSKeyValueObservation?
     var wasPlayingBeforeInterruption = false
+    var wasPlayingBeforeDeviceMute = false
+    var isPausedByDeviceMute = false
 
     override private init() {
         self.player = AVPlayer()

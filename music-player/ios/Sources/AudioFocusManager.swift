@@ -21,9 +21,36 @@ extension MusicPlaybackSession {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 let vol = Double(session.outputVolume) * 100.0
+                self.handleDeviceVolumeChanged(vol)
                 self.onDeviceVolumeChanged?(vol <= 0.001, vol)
             }
         }
+    }
+
+    func handleDeviceVolumeChanged(_ volume: Double) {
+        guard config.pauseOnMute else { return }
+        if volume <= 0.001 {
+            guard isPlaying else { return }
+            wasPlayingBeforeDeviceMute = true
+            isPausedByDeviceMute = true
+            pauseForDeviceMute()
+        } else if wasPlayingBeforeDeviceMute && isPausedByDeviceMute {
+            wasPlayingBeforeDeviceMute = false
+            isPausedByDeviceMute = false
+            play()
+        }
+    }
+
+    func pauseForDeviceMute() {
+        player.pause()
+        isPlaying = false
+        onPlaybackStateChanged?(state, isPlaying)
+        updateNowPlayingProgress()
+    }
+
+    func clearDeviceMuteResume() {
+        wasPlayingBeforeDeviceMute = false
+        isPausedByDeviceMute = false
     }
 
     func setupNotifications() {

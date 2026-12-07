@@ -325,6 +325,7 @@ public final class MusicPlayerImpl: MusicPlayerSpec {
     }
 
     public func dispose() {
+        MusicDownloader.shared.cancelAll()
         session.dispose()
     }
 

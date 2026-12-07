@@ -11,6 +11,7 @@ final class DataSourceManager {
         let trackId: String
         let cookieFingerprint: String
         let visitorDataFingerprint: String
+        let isMetered: Bool
     }
 
     private struct Entry {
@@ -26,9 +27,10 @@ final class DataSourceManager {
         trackId: String,
         cookie: String?,
         visitorData: String?,
+        isMetered: Bool,
         using resolver: @escaping Resolver
     ) async throws -> MusicResolvedTrackStream {
-        let key = makeKey(trackId: trackId, cookie: cookie, visitorData: visitorData)
+        let key = makeKey(trackId: trackId, cookie: cookie, visitorData: visitorData, isMetered: isMetered)
         if let entry = cache[key], entry.expiresAtUptime - Self.nowUptime > Self.expiryMargin {
             order.removeAll { $0 == key }
             order.append(key)
@@ -61,9 +63,10 @@ final class DataSourceManager {
         trackId: String,
         cookie: String?,
         visitorData: String?,
+        isMetered: Bool,
         using resolver: @escaping Resolver
     ) {
-        let key = makeKey(trackId: trackId, cookie: cookie, visitorData: visitorData)
+        let key = makeKey(trackId: trackId, cookie: cookie, visitorData: visitorData, isMetered: isMetered)
         guard (cache[key]?.expiresAtUptime ?? 0) - Self.nowUptime <= Self.expiryMargin,
               inFlight[key] == nil else { return }
         let task = Task<MusicResolvedTrackStream, Error> { @MainActor in try await resolver() }
@@ -104,11 +107,12 @@ final class DataSourceManager {
         while order.count > Self.maxEntries { cache.removeValue(forKey: order.removeFirst()) }
     }
 
-    private func makeKey(trackId: String, cookie: String?, visitorData: String?) -> Key {
+    private func makeKey(trackId: String, cookie: String?, visitorData: String?, isMetered: Bool) -> Key {
         Key(
             trackId: trackId,
             cookieFingerprint: Self.fingerprint(cookie),
-            visitorDataFingerprint: Self.fingerprint(visitorData)
+            visitorDataFingerprint: Self.fingerprint(visitorData),
+            isMetered: isMetered
         )
     }
 

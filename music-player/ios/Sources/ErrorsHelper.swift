@@ -16,6 +16,11 @@ enum ErrorsHelper {
         if let status = httpStatusCode(error), [403, 416].contains(status) { return true }
         let message = error.localizedDescription.lowercased()
         return message.contains("expired") || message.contains("range") || message.contains("content-range")
+            || message.contains("truncated") || message.contains("unexpected end")
+    }
+
+    static func isRangeNotSatisfiable(_ error: Error) -> Bool {
+        httpStatusCode(error) == 416
     }
 
     static func playbackErrorCode(_ error: Error) -> Double {
@@ -26,6 +31,9 @@ enum ErrorsHelper {
     private static func httpStatusCode(_ error: Error) -> Int? {
         var current: NSError? = error as NSError
         while let value = current {
+            if value.domain == MusicHTTPStatusError.errorDomain {
+                return value.code
+            }
             if let response = value.userInfo["NSHTTPURLResponse"] as? HTTPURLResponse {
                 return response.statusCode
             }

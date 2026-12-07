@@ -81,6 +81,7 @@ error YoutubeDownloaderError {
     requestFailed(statusCode: Int32)
     invalidResponse(message: String)
     tokenUnavailable(message: String)
+    cancelled
 }
 
 /// Resolves direct YouTube streams and the headers/range contract they require.

@@ -42,6 +42,10 @@ public final class YoutubeDownloaderImpl: YoutubeDownloaderSpec {
             return Self.toNexaPlaybackData(playback)
         } catch let err as YoutubeDownloaderError {
             throw err
+        } catch is CancellationError {
+            throw YoutubeDownloaderError.cancelled
+        } catch let error as URLError where error.code == .cancelled {
+            throw YoutubeDownloaderError.cancelled
         } catch {
             let msg = error.localizedDescription
             if msg.localizedCaseInsensitiveContains("no playable audio") {
@@ -61,6 +65,10 @@ public final class YoutubeDownloaderImpl: YoutubeDownloaderSpec {
         }
         do {
             return try await YoutubeExtractor.shared.generatePoToken(videoId: normalizedID, cookie: cookie, visitorData: visitorData)
+        } catch is CancellationError {
+            throw YoutubeDownloaderError.cancelled
+        } catch let error as URLError where error.code == .cancelled {
+            throw YoutubeDownloaderError.cancelled
         } catch {
             throw YoutubeDownloaderError.tokenUnavailable(message: error.localizedDescription)
         }

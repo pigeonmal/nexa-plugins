@@ -16,12 +16,11 @@ final class PlayerErrorManager {
         guard !waitingForNetworkConnection else { return }
         guard let session, let track = session.getCurrentTrack() else { return }
         errorCount += 1
-        let nextId = session.hasNextMediaItem() ? session.queue[Int(session.currentIndex + 1)].id : nil
         session.reportPlaybackError(
             code: ErrorsHelper.playbackErrorCode(error),
             message: error.localizedDescription,
             errorCount: Double(errorCount),
-            nextTrackId: nextId
+            trackId: track.id
         )
 
         if ErrorsHelper.shouldInvalidateResolvedStream(error) {
@@ -29,7 +28,8 @@ final class PlayerErrorManager {
         }
 
         if Double(errorCount) <= session.config.maxRetry {
-            scheduleRetry(trackId: track.id, position: session.currentTime, autoplay: session.isPlaying, error: error)
+            let retryPosition = ErrorsHelper.isRangeNotSatisfiable(error) ? 0 : session.currentTime
+            scheduleRetry(trackId: track.id, position: retryPosition, autoplay: session.isPlaying, error: error)
         } else {
             checkForSkip()
         }

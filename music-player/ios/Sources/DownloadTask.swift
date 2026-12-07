@@ -22,16 +22,24 @@ final class MusicDownloader {
 
     func deleteDownloadedTrack(_ trackId: String) throws(MusicPlayerError) {
         let url = localMusicURL(for: trackId)
-        guard fileManager.fileExists(atPath: url.path) else { return }
-        do {
-            try fileManager.removeItem(at: url)
-        } catch {
-            throw .downloadFailed(message: error.localizedDescription)
+        if fileManager.fileExists(atPath: url.path) {
+            do {
+                try fileManager.removeItem(at: url)
+            } catch {
+                throw .downloadFailed(message: error.localizedDescription)
+            }
         }
+        MusicPlayerBridge.shared.clearCachedPlayback(trackId: trackId)
+        MusicPlayerBridge.shared.clearCachedMedia(trackId: trackId)
     }
 
     func cancelDownload(_ trackId: String) {
         activeDownloadTasks.removeValue(forKey: trackId)?.cancel()
+    }
+
+    func cancelAll() {
+        activeDownloadTasks.values.forEach { $0.cancel() }
+        activeDownloadTasks.removeAll()
     }
 
     func downloadTrack(_ trackId: String) async throws(MusicPlayerError) -> DownloadTaskResult {
@@ -70,6 +78,7 @@ final class MusicDownloader {
                         temporary: temporary
                     )
                     MusicPlayerBridge.shared.clearCachedPlayback(trackId: trackId)
+                    MusicPlayerBridge.shared.clearCachedMedia(trackId: trackId)
                     return DownloadTaskResult(lengthSeconds: stream.durationSeconds, loudnessDb: stream.loudnessDb)
                 } catch is CancellationError {
                     try? self.fileManager.removeItem(at: temporary)

@@ -9,7 +9,7 @@ plugin {
     ios {
         minVersion: "16.0"
         sources: ["ios/Sources/**/*.swift"]
-        frameworks: ["AVFoundation", "MediaPlayer", "Network", "CryptoKit"]
+        frameworks: ["AVFoundation", "MediaPlayer", "MediaToolbox", "Network", "CryptoKit"]
         backgroundModes: ["audio"]
     }
     android {

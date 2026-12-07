@@ -74,11 +74,13 @@ extension MusicPlaybackSession {
             isHls: url.pathExtension.lowercased() == "m3u8"
         )
         replaceCurrentItem(with: url, track: track, stream: stream)
+        notifyTrackChanged(track)
         notifyQueueChanged()
         state = .buffering
     }
 
     public func play() {
+        clearDeviceMuteResume()
         try? AVAudioSession.sharedInstance().setActive(true)
         player.play()
         if playbackSpeed != 1.0 {
@@ -92,6 +94,7 @@ extension MusicPlaybackSession {
     }
 
     public func pause() {
+        clearDeviceMuteResume()
         player.pause()
         isPlaying = false
         onPlaybackStateChanged?(state, isPlaying)
@@ -100,6 +103,7 @@ extension MusicPlaybackSession {
 
     public func seek(_ positionSeconds: Double) {
         let safePosition = positionSeconds.isFinite ? max(0.0, positionSeconds) : 0.0
+        silenceSkipAudioTap?.reset()
         let time = CMTime(seconds: safePosition, preferredTimescale: 600)
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = safePosition
@@ -149,6 +153,7 @@ extension MusicPlaybackSession {
         bufferedTime = 0
         let track = queue[Int(index)]
         loadAndPlayTrack(track)
+        notifyTrackChanged(track)
         notifyQueueChanged()
     }
 
@@ -233,6 +238,7 @@ extension MusicPlaybackSession {
         let item = makePlayerItem(url: url, track: track, stream: stream)
         observeItem(item)
         player.replaceCurrentItem(with: item)
+        configureAudioEffects(item: item, track: track)
 
         if autoplay {
             play()
@@ -252,6 +258,7 @@ extension MusicPlaybackSession {
         let item = makePlayerItem(url: url, track: track, stream: stream)
         observeItem(item)
         player.replaceCurrentItem(with: item)
+        configureAudioEffects(item: item, track: track)
     }
 
     func makePlayerItem(
@@ -267,6 +274,7 @@ extension MusicPlaybackSession {
             asset = AVURLAsset(url: url)
         } else {
             let loader = AudioURLSessionResourceLoader(
+                trackId: track.id,
                 headers: stream?.headers ?? [:],
                 isHLS: stream?.isHls ?? (url.pathExtension.lowercased() == "m3u8"),
                 chunkSizeBytes: stream?.rangeChunkSizeBytes ?? 0
@@ -284,11 +292,6 @@ extension MusicPlaybackSession {
         item.preferredForwardBufferDuration = 30.0
         item.canUseNetworkResourcesForLiveStreamingWhilePaused = false
 
-        // Audio normalization if configured
-        if config.audioNormalization,
-           let loudnessDb = track.extra?.loudnessDb ?? stream?.loudnessDb {
-            applyLoudnessNormalization(item: item, loudnessDb: loudnessDb)
-        }
         return item
     }
 
@@ -308,7 +311,6 @@ extension MusicPlaybackSession {
                         self.pendingRetryPosition = nil
                         self.seek(retryPosition)
                     }
-                    self.notifyTrackChanged(self.getCurrentTrack())
                     self.updateNowPlayingInfo()
                     if self.isPlaying { self.prefetchUpcomingTrack() }
                 case .failed:
@@ -323,16 +325,15 @@ extension MusicPlaybackSession {
     }
 
     public func dispose() {
-        clearSleepTimer()
-        player.pause()
-        player.replaceCurrentItem(with: nil)
-        if let token = timeObserverToken {
-            player.removeTimeObserver(token)
-            timeObserverToken = nil
-        }
-        currentItemObservers.removeAll()
-        volumeObservation?.invalidate()
-        NotificationCenter.default.removeObserver(self)
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        onStateChanged = nil
+        onPlaybackStateChanged = nil
+        onTrackChanged = nil
+        onPlaybackError = nil
+        onQueueChanged = nil
+        onDeviceVolumeChanged = nil
+        onAudioFocusChanged = nil
+        onSleepTimerEnded = nil
+        onProgressChanged = nil
+        onEnded = nil
     }
 }

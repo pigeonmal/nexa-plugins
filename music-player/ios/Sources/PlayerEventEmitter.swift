@@ -10,6 +10,16 @@ extension MusicPlaybackSession {
                 guard let self = self else { return }
                 self.currentTime = time.seconds.isFinite ? time.seconds : 0.0
 
+                if self.config.skipSilence, self.isPlaying,
+                   let skipTarget = self.silenceSkipAudioTap?.skipTarget(currentTime: self.currentTime) {
+                    self.currentTime = skipTarget
+                    self.player.seek(
+                        to: CMTime(seconds: skipTarget, preferredTimescale: 600),
+                        toleranceBefore: .zero,
+                        toleranceAfter: .zero
+                    )
+                }
+
                 if let currentItem = self.player.currentItem {
                     let d = currentItem.duration.seconds
                     self.duration = d.isFinite ? d : 0.0
@@ -37,7 +47,7 @@ extension MusicPlaybackSession {
         onTrackChanged?(track, duration * 1000.0, currentTime * 1000.0)
     }
 
-    func reportPlaybackError(code: Double, message: String, errorCount: Double, nextTrackId: String?) {
-        onPlaybackError?(code, message, errorCount, nextTrackId)
+    func reportPlaybackError(code: Double, message: String, errorCount: Double, trackId: String?) {
+        onPlaybackError?(code, message, errorCount, trackId)
     }
 }

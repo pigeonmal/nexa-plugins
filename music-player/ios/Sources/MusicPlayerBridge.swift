@@ -80,6 +80,7 @@ public final class MusicPlayerBridge {
 
     public func reportPlaybackFailure(trackId: String, clientName: String?) {
         dataSourceManager.invalidate(trackId: trackId)
+        clearCachedMedia(trackId: trackId)
         guard let clientName,
               let resolver = youtubeResolver(),
               resolver.responds(to: NSSelectorFromString("reportPlaybackFailure:")) else { return }
@@ -92,22 +93,23 @@ public final class MusicPlayerBridge {
     }
 
     public func prefetch(trackId: String) {
-        guard customResolver == nil else { return }
-        dataSourceManager.prefetch(trackId: trackId, cookie: youtubeCookie, visitorData: youtubeVisitorData) { [weak self] in
+        dataSourceManager.prefetch(
+            trackId: trackId,
+            cookie: youtubeCookie,
+            visitorData: youtubeVisitorData,
+            isMetered: NetworkConnectivityObserver.shared.isMetered
+        ) { [weak self] in
             guard let self else { throw MusicPlayerError.playbackFailed(message: "Music player was released") }
             return try await self.resolveUncached(trackId: trackId)
         }
     }
 
     public func resolve(trackId: String) async throws -> MusicResolvedTrackStream {
-        if let customResolver {
-            return try await customResolver.resolve(trackId: trackId)
-        }
-
         return try await dataSourceManager.resolve(
             trackId: trackId,
             cookie: youtubeCookie,
-            visitorData: youtubeVisitorData
+            visitorData: youtubeVisitorData,
+            isMetered: NetworkConnectivityObserver.shared.isMetered
         ) { [weak self] in
             guard let self else { throw MusicPlayerError.playbackFailed(message: "Music player was released") }
             return try await self.resolveUncached(trackId: trackId)
@@ -115,7 +117,10 @@ public final class MusicPlayerBridge {
     }
 
     private func resolveUncached(trackId: String) async throws -> MusicResolvedTrackStream {
-        if let onResolveStream = self.onResolveStream {
+        let resolved: MusicResolvedTrackStream
+        if let customResolver {
+            resolved = try await customResolver.resolve(trackId: trackId)
+        } else if let onResolveStream = self.onResolveStream {
             #if canImport(UIKit)
             var bgTaskId: UIBackgroundTaskIdentifier = .invalid
             bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "MusicResolveStream") {
@@ -134,14 +139,44 @@ public final class MusicPlayerBridge {
 
             if let streamUrl = await onResolveStream(trackId), !streamUrl.isEmpty {
                 let isHls = URL(string: streamUrl)?.isHLSPlaylist ?? false
-                return MusicResolvedTrackStream(
+                resolved = MusicResolvedTrackStream(
                     streamURL: streamUrl,
                     isHls: isHls
                 )
+            } else {
+                resolved = try await LazyYoutubeMediaSource.resolve(trackId: trackId)
             }
+        } else {
+            resolved = try await LazyYoutubeMediaSource.resolve(trackId: trackId)
         }
 
-        return try await LazyYoutubeMediaSource.resolve(trackId: trackId)
+        if let loudnessDb = resolved.loudnessDb {
+            if loudnessDb != 0 {
+                try? await MediaStreamCache.shared.storeLoudnessDb(trackId: trackId, loudnessDb: loudnessDb)
+            }
+            return resolved
+        }
+
+        guard let loudnessDb = await MediaStreamCache.shared.loudnessDb(trackId: trackId) else {
+            return resolved
+        }
+        return MusicResolvedTrackStream(
+            streamURL: resolved.streamURL,
+            headers: resolved.headers,
+            isHls: resolved.isHls,
+            loudnessDb: loudnessDb,
+            durationSeconds: resolved.durationSeconds,
+            rangeChunkSizeBytes: resolved.rangeChunkSizeBytes,
+            isSabr: resolved.isSabr,
+            sabrUstreamerConfig: resolved.sabrUstreamerConfig,
+            itag: resolved.itag,
+            clientName: resolved.clientName,
+            streamExpiresInSeconds: resolved.streamExpiresInSeconds
+        )
+    }
+
+    public func clearCachedMedia(trackId: String) {
+        Task { await MediaStreamCache.shared.remove(trackId: trackId) }
     }
 
     private func youtubeResolver() -> NSObject? {

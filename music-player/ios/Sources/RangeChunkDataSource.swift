@@ -9,13 +9,15 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
     private static let maximumChunkSize = 10 * 1024 * 1024
     private static let responseBufferSize = 64 * 1024
     private static let maximumManifestSize = 4 * 1024 * 1024
+    private let trackId: String
     private let headers: [String: String]
     private let isHLS: Bool
     private let chunkSize: Int64
     private let session: URLSession
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(headers: [String: String], isHLS: Bool, chunkSizeBytes: Int64 = 1_048_576) {
+    init(trackId: String, headers: [String: String], isHLS: Bool, chunkSizeBytes: Int64 = 1_048_576) {
+        self.trackId = trackId
         self.headers = headers
         self.isHLS = isHLS
         self.chunkSize = chunkSizeBytes > 0
@@ -96,9 +98,9 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         let (location, response) = try await session.download(for: request)
         defer { try? FileManager.default.removeItem(at: location) }
-        guard let response = response as? HTTPURLResponse,
-              (200..<300).contains(response.statusCode) else {
-            throw ResourceLoaderError.badResponse
+        guard let response = response as? HTTPURLResponse else { throw ResourceLoaderError.badResponse }
+        guard (200..<300).contains(response.statusCode) else {
+            throw MusicHTTPStatusError(statusCode: response.statusCode)
         }
         if response.statusCode == 206, try fileLength(at: location) != 1 {
             throw ResourceLoaderError.badResponse
@@ -120,6 +122,26 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
         repeat {
             try Task.checkCancellation()
             let size = playlistRequest ? 0 : min(chunkSize, max(1, targetLength - sent))
+            if !isHLS {
+                let cached = try? await MediaStreamCache.shared.read(
+                    trackId: trackId,
+                    offset: offset,
+                    maxLength: size
+                )
+                if let cached {
+                    if let total = cached.totalLength {
+                        content?.contentLength = total
+                        content?.isByteRangeAccessSupported = true
+                    }
+                    dataRequest.respond(with: cached.data)
+                    let delivered = Int64(cached.data.count)
+                    sent += delivered
+                    offset += delivered
+                    if let total = cached.totalLength, offset >= total { break }
+                    continue
+                }
+            }
+
             var request = makeRequest(source)
             request.httpMethod = "GET"
             if !playlistRequest {
@@ -128,8 +150,10 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
             }
             let (location, response) = try await session.download(for: request)
             defer { try? FileManager.default.removeItem(at: location) }
-            guard let response = response as? HTTPURLResponse,
-                  (200..<300).contains(response.statusCode) else { throw ResourceLoaderError.badResponse }
+            guard let response = response as? HTTPURLResponse else { throw ResourceLoaderError.badResponse }
+            guard (200..<300).contains(response.statusCode) else {
+                throw MusicHTTPStatusError(statusCode: response.statusCode)
+            }
 
             applyContentInformation(content, response: response, fallbackLength: nil)
 
@@ -155,6 +179,15 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
                       responseLength == range.end - range.start + 1 else {
                     throw ResourceLoaderError.invalidRange
                 }
+                if !isHLS {
+                    try? await MediaStreamCache.shared.storeRange(
+                        trackId: trackId,
+                        offset: range.start,
+                        length: responseLength,
+                        totalLength: range.total,
+                        from: location
+                    )
+                }
                 let delivered = min(responseLength, max(0, targetLength - sent))
                 try respond(from: location, fileOffset: 0, byteCount: delivered, to: dataRequest)
                 sent += delivered
@@ -162,6 +195,13 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
                 if responseLength < size, range.total.map({ range.end + 1 >= $0 }) != false { break }
             } else if response.statusCode == 200, offset == 0 {
                 let delivered = min(responseLength, max(0, targetLength - sent))
+                if !isHLS {
+                    try? await MediaStreamCache.shared.storeFull(
+                        trackId: trackId,
+                        totalLength: responseLength,
+                        from: location
+                    )
+                }
                 try respond(from: location, fileOffset: 0, byteCount: delivered, to: dataRequest)
                 sent += delivered
                 offset += delivered
@@ -272,9 +312,33 @@ final class AudioURLSessionResourceLoader: NSObject, @preconcurrency AVAssetReso
         return (start, end, total)
     }
 
-    private enum ResourceLoaderError: Error {
+    private enum ResourceLoaderError: LocalizedError {
         case invalidURL
         case badResponse
         case invalidRange
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidURL: "Invalid media URL"
+            case .badResponse: "Invalid media response"
+            case .invalidRange: "Invalid byte range in media response"
+            }
+        }
+    }
+}
+
+struct MusicHTTPStatusError: Error, CustomNSError, LocalizedError {
+    static let errorDomain = "dev.nexa.music.http"
+
+    let statusCode: Int
+
+    var errorCode: Int { statusCode }
+
+    var errorUserInfo: [String: Any] {
+        [NSLocalizedDescriptionKey: "Media request failed with HTTP status \(statusCode)"]
+    }
+
+    var errorDescription: String? {
+        "Media request failed with HTTP status \(statusCode)"
     }
 }

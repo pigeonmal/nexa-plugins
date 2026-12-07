@@ -10,6 +10,9 @@ extension MusicPlaybackSession {
         self.isShuffled = false
         let safeIndex = max(0, min(startIndex, Int32(tracks.count - 1)))
         self.currentIndex = safeIndex
+        currentTime = 0
+        duration = 0
+        bufferedTime = 0
 
         notifyQueueChanged()
 
@@ -22,6 +25,7 @@ extension MusicPlaybackSession {
                 player.pause()
                 loadAndPlayTrack(track, autoplay: false)
             }
+            notifyTrackChanged(track)
         } else {
             clearQueueAndStop()
         }
@@ -32,6 +36,9 @@ extension MusicPlaybackSession {
         self.queue = tracks.shuffled()
         self.isShuffled = true
         self.currentIndex = 0
+        currentTime = 0
+        duration = 0
+        bufferedTime = 0
 
         notifyQueueChanged()
 
@@ -44,6 +51,7 @@ extension MusicPlaybackSession {
                 player.pause()
                 loadAndPlayTrack(track, autoplay: false)
             }
+            notifyTrackChanged(track)
         }
     }
 
@@ -51,12 +59,14 @@ extension MusicPlaybackSession {
         queue.append(track)
         originalQueue.append(track)
         notifyQueueChanged()
+        requestPrefetchIfReady()
     }
 
     public func addTracks(_ tracks: [TrackMetadata]) {
         queue.append(contentsOf: tracks)
         originalQueue.append(contentsOf: tracks)
         notifyQueueChanged()
+        requestPrefetchIfReady()
     }
 
     public func removeTrack(_ index: Int32) {
@@ -74,9 +84,12 @@ extension MusicPlaybackSession {
             currentTime = 0
             duration = 0
             bufferedTime = 0
-            loadAndPlayTrack(queue[Int(currentIndex)])
+            let current = queue[Int(currentIndex)]
+            loadAndPlayTrack(current)
+            notifyTrackChanged(current)
         }
         notifyQueueChanged()
+        requestPrefetchIfReady()
     }
 
     public func moveTrack(_ fromIndex: Int32, _ toIndex: Int32) {
@@ -97,10 +110,13 @@ extension MusicPlaybackSession {
             currentIndex += 1
         }
         notifyQueueChanged()
+        requestPrefetchIfReady()
     }
 
     public func clearQueueAndStop() {
         resolutionGeneration &+= 1
+        audioEffectsGeneration &+= 1
+        silenceSkipAudioTap = nil
         errorManager.resetRetry()
         currentStreamInfo = nil
         queue.removeAll()
@@ -113,6 +129,7 @@ extension MusicPlaybackSession {
         duration = 0
         bufferedTime = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        notifyTrackChanged(nil)
         notifyQueueChanged()
     }
 
@@ -152,6 +169,7 @@ extension MusicPlaybackSession {
             isShuffled = true
         }
         notifyQueueChanged()
+        requestPrefetchIfReady()
     }
 
     public func addNextTrack(_ track: TrackMetadata) {
@@ -160,6 +178,7 @@ extension MusicPlaybackSession {
             queue.insert(track, at: insertIndex)
             insertNextInOriginalQueue([track])
             notifyQueueChanged()
+            requestPrefetchIfReady()
         } else {
             addTrack(track)
         }
@@ -171,6 +190,7 @@ extension MusicPlaybackSession {
             queue.insert(contentsOf: tracks, at: insertIndex)
             insertNextInOriginalQueue(tracks)
             notifyQueueChanged()
+            requestPrefetchIfReady()
         } else {
             addTracks(tracks)
         }
@@ -183,6 +203,11 @@ extension MusicPlaybackSession {
 
     public func getQueueState() -> QueueState {
         return QueueState(tracks: queue, currentIndex: currentIndex, repeatMode: repeatMode)
+    }
+
+    private func requestPrefetchIfReady() {
+        guard state == .ready, isPlaying else { return }
+        prefetchUpcomingTrack()
     }
 
     private func removeOriginalTrack(id: String) {

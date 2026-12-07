@@ -45,6 +45,7 @@ The package path is relative to the `.nx` source file. There is no package regis
 | [browser](browser) | In-app browser presentation and external URL handoff | 16.0 | 23 | SFSafariViewController; Android Custom Tabs |
 | [camera](camera) | Camera preview, photo/video capture, barcode and frame events | 17.0 | 23 | AVFoundation/Vision; CameraX/ML Kit |
 | [data-extractor](data-extractor) | On-device date, phone, URL, email, and address detection | 13.0 | 28 | NSDataDetector; Android TextClassifier |
+| [download-manager](download-manager) | Resumable file and HLS downloads with progress and cancellation | 16.0 | 24 | Background URLSession; Android DownloadManager/Cronet |
 | [in-app-purchases](in-app-purchases) | Store product, purchase, restore, and transaction flows | 17.0 | 23 | StoreKit 2; Google Play Billing |
 | [mail-composer](mail-composer) | Native email composition | 16.0 | 23 | MessageUI; Android mail intent chooser |
 | [maps](maps) | Native map view with typed pins and selection events | 17.0 | 23 | MapKit; Google Maps SDK |
@@ -53,10 +54,14 @@ The package path is relative to the `.nx` source file. There is no package regis
 | [music-player](music-player) | Background audio playback, queue management, and offline cache | 16.0 | 24 | AVPlayer; Android Media3 |
 | [notifications](notifications) | Local scheduling and remote notification events | 13.0 | 23 | UserNotifications; Android NotificationManager/Firebase |
 | [sensors](sensors) | Accelerometer, gyroscope, and pedometer readings | 17.0 | 26 | CoreMotion; Android SensorManager |
+| [share-sheet](share-sheet) | Share text and links through the native system sheet | 16.0 | 23 | UIKit UIActivityViewController; Android Sharesheet |
+| [social-sign-in](social-sign-in) | Typed Google and Apple identity credentials | 16.0 | 23 | Google Sign-In/AuthenticationServices; Android Credential Manager |
 | [sqlite](sqlite) | Typed SQLite queries, migrations, and reactive signals | 13.0 | 23 | SQLite on iOS and Android |
+| [text-codec](text-codec) | Base64 UTF-8 text decoding | 13.0 | 21 | Foundation; Android Base64 |
 | [video-player](video-player) | Native video playback and player views | 17.0 | 23 | AVPlayer; Android Media3 |
 | [websocket](websocket) | Typed text and binary WebSocket messaging | 13.0 | 21 | URLSessionWebSocketTask; OkHttp |
-| [webview](webview) | Embedded web content and origin-scoped messages | 17.0 | 24 | WebKit; Android WebView |
+| [webview](webview) | Embedded web content and origin-scoped messages | 16.0 | 24 | WebKit; Android WebView |
+| [youtube-downloader](youtube-downloader) | YouTube stream extraction, PoTokens, and playback metadata | 16.0 | 24 | WebKit/URLSession; Android WebView/Cronet |
 
 Each package README links to its checked contract and describes its complete public API. Native C++ output is available only for compatible contract shapes; a Swift/Kotlin package does not imply a C++ implementation.
 

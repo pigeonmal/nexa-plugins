@@ -11,10 +11,10 @@ import java.util.LinkedHashMap
  * when a selected client actually requires it.
  */
 internal object YoutubeCipher {
-    private const val MAX_CACHED_SCRIPTS = 4
-    private val scriptCache = object : LinkedHashMap<String, String>(MAX_CACHED_SCRIPTS, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) =
-            size > MAX_CACHED_SCRIPTS
+    private const val MAX_CACHED_OPERATIONS = 8
+    private val operationsCache = object : LinkedHashMap<String, List<Operation>>(MAX_CACHED_OPERATIONS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Operation>>?) =
+            size > MAX_CACHED_OPERATIONS
     }
 
     suspend fun resolveUrl(cipher: String, root: JSONObject? = null): String? {
@@ -55,12 +55,16 @@ internal object YoutubeCipher {
     }
 
     suspend fun decipher(playerUrl: String, signature: String): String {
-        val code = synchronized(scriptCache) { scriptCache[playerUrl] }
-            ?: fetch(playerUrl).also { synchronized(scriptCache) { scriptCache[playerUrl] = it } }
-        val function = findSignatureFunction(code)
-            ?: throw IllegalStateException("YouTube signature function was not found")
-        val operations = parseOperations(code, function)
-        if (operations.isEmpty()) throw IllegalStateException("YouTube signature function was empty")
+        val operations = synchronized(operationsCache) { operationsCache[playerUrl] }
+            ?: run {
+                val code = fetch(playerUrl)
+                val function = findSignatureFunction(code)
+                    ?: throw IllegalStateException("YouTube signature function was not found")
+                val parsed = parseOperations(code, function)
+                if (parsed.isEmpty()) throw IllegalStateException("YouTube signature function was empty")
+                synchronized(operationsCache) { operationsCache[playerUrl] = parsed }
+                parsed
+            }
         val value = signature.toMutableList()
         operations.forEach { operation -> operation.apply(value) }
         return value.joinToString("")

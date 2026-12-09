@@ -3,7 +3,7 @@
 [![Nexa Plugin](https://img.shields.io/badge/Nexa-Plugin-blue.svg)](https://github.com/pigeonmal/nexa)
 [![Native Engine](https://img.shields.io/badge/Engine-AVFoundation%20%2F%20CameraX-orange.svg)](https://developer.apple.com/av-foundation/)
 
-Native camera preview, photo capture, video recording, real-time barcode scanning, and throttled raw I420 frame events.
+Native camera preview, photo capture, video recording, real-time barcode scanning, and bounded raw I420 frame events.
 
 Backed by Apple `AVFoundation` + `Vision` on iOS and AndroidX `CameraX` + `ML Kit` on Android.
 
@@ -91,7 +91,7 @@ Declarative native camera surface. Leaving composition automatically releases ca
 | `photoCaptured` | `uri: String` | Fired when still photo finishes saving; returns local file URI |
 | `videoCaptured` | `uri: String` | Fired when video recording stops and finalizes; returns local MP4 URI |
 | `barcodeDetected` | `barcode: CameraBarcode` | Fired when a barcode matching `barcodeFormat` is decoded |
-| `frameAvailable` | `frame: CameraFrame` | Emits raw I420 pixel buffers at throttled frame rate |
+| `frameAvailable` | `frame: CameraFrame` | Emits owned I420 frames no faster than the configured rate; new frames are dropped while the previous handler is running |
 | `failed` | `error: CameraError` | Fired on permission denial, hardware unavailability, or recording failure |
 
 ---
@@ -139,7 +139,7 @@ Declarative native camera surface. Leaving composition automatically releases ca
 | `format` | `CameraBarcodeFormat` | Symbology of the detected code |
 
 #### `CameraFrame`
-Tightly packed raw I420 planar buffer (`Y`, `U`, `V`). The native capture frame is released when its callback returns; process each event promptly.
+Owned, tightly packed I420 planar copy (`Y`, `U`, `V`). The frame's `pixels` remain valid after the event handler returns. While the handler is running, new frames are dropped so slow processing cannot create an unbounded queue of full-resolution pixel buffers.
 | Field | Type | Description |
 |---|---|---|
 | `sequence` | `Int64` | Monotonically increasing frame counter |

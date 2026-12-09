@@ -198,6 +198,8 @@ private final class CameraCallbackBox: @unchecked Sendable {
     private var barcode: ((CameraBarcode) -> Void)?
     private var frame: ((CameraFrame) -> Void)?
     private var failure: ((CameraError) -> Void)?
+    private var frameDeliveryPending = false
+    private var pendingFrame: CameraFrame?
 
     func update(
         photo: ((String) -> Void)?,
@@ -216,13 +218,55 @@ private final class CameraCallbackBox: @unchecked Sendable {
     }
 
     func clear() {
-        update(photo: nil, video: nil, barcode: nil, frame: nil, failure: nil)
+        lock.lock()
+        photo = nil
+        video = nil
+        barcode = nil
+        frame = nil
+        pendingFrame = nil
+        lock.unlock()
     }
 
     func emitPhoto(_ value: String) { emit(value, keyPath: \.photo) }
     func emitVideo(_ value: String) { emit(value, keyPath: \.video) }
     func emitBarcode(_ value: CameraBarcode) { emit(value, keyPath: \.barcode) }
-    func emitFrame(_ value: CameraFrame) { emit(value, keyPath: \.frame) }
+    func beginFrameDelivery() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard frame != nil, !frameDeliveryPending else { return false }
+        frameDeliveryPending = true
+        return true
+    }
+
+    func cancelFrameDelivery() {
+        lock.lock()
+        pendingFrame = nil
+        frameDeliveryPending = false
+        lock.unlock()
+    }
+
+    func emitFrame(_ value: CameraFrame) {
+        lock.lock()
+        guard frameDeliveryPending, frame != nil else {
+            pendingFrame = nil
+            frameDeliveryPending = false
+            lock.unlock()
+            return
+        }
+        pendingFrame = value
+        lock.unlock()
+        DispatchQueue.main.async { [weak self] in self?.deliverPendingFrame() }
+    }
+
+    private func deliverPendingFrame() {
+        lock.lock()
+        let value = pendingFrame
+        pendingFrame = nil
+        let callback = frame
+        lock.unlock()
+        defer { cancelFrameDelivery() }
+        if let value { callback?(value) }
+    }
     func emitFailure(_ value: CameraError) { emit(value, keyPath: \.failure) }
 
     private func emit<Value>(
@@ -538,18 +582,23 @@ private final class CameraCaptureEngine: NSObject, @unchecked Sendable,
         guard let configuration = configurationSnapshot,
               configuration.imageStreamEnabled,
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        nextFrameSequence &+= 1
+        let frameSequence = nextFrameSequence
         let now = DispatchTime.now().uptimeNanoseconds
         let interval = 1_000_000_000 / UInt64(configuration.maxFramesPerSecond)
         guard now &- lastFrameDispatchNanos >= interval else { return }
+        guard callbackBox.beginFrameDelivery() else { return }
         lastFrameDispatchNanos = now
-        nextFrameSequence &+= 1
-        guard let pixels = Self.copyI420(pixelBuffer) else { return }
+        guard let pixels = Self.copyI420(pixelBuffer) else {
+            callbackBox.cancelFrameDelivery()
+            return
+        }
         let presentationTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         let nanos: Int64 = presentationTime.isValid
             ? CMTimeConvertScale(presentationTime, timescale: 1_000_000_000, method: .default).value
             : 0
         let frame = CameraFrame(
-            sequence: nextFrameSequence,
+            sequence: frameSequence,
             width: Int32(CVPixelBufferGetWidth(pixelBuffer)),
             height: Int32(CVPixelBufferGetHeight(pixelBuffer)),
             rotationDegrees: Int32(connection.videoRotationAngle),

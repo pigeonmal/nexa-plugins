@@ -32,10 +32,12 @@ struct CameraBarcode {
     format: CameraBarcodeFormat
 }
 
-// `pixels` is tightly packed I420: Y followed by U then V. Chroma dimensions
-// are ceil(width / 2) by ceil(height / 2). Rotation is metadata, not applied
-// to the pixels. The native capture frame is released after this event returns.
+// `pixels` is an owned, tightly packed I420 copy: Y followed by U then V.
+// Chroma dimensions are ceil(width / 2) by ceil(height / 2). Rotation is
+// metadata, not applied to the pixels. The capture frame stays valid as a value
+// after delivery; while a handler is busy, new frames are dropped to bound work.
 struct CameraFrame {
+    /// Monotonic capture sequence; gaps show frames skipped before delivery.
     sequence: Int64
     width: Int32
     height: Int32
@@ -70,6 +72,7 @@ native component CameraView {
     event photoCaptured(uri: String)
     event videoCaptured(uri: String)
     event barcodeDetected(barcode: CameraBarcode)
+    /// Throttled by `maxFramesPerSecond`; frames are dropped while a previous handler is in flight.
     event frameAvailable(frame: CameraFrame)
     event failed(error: CameraError)
 }

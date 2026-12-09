@@ -129,7 +129,7 @@ internal class HlsPackageDownloader(private val context: Context) {
             requestHeaders["Range"] = "bytes=${byteRange.start}-${byteRange.start + byteRange.length - 1}"
             requestHeaders["Accept-Encoding"] = "identity"
         }
-        val completed = NexaNetwork.download(
+        val response = NexaNetwork.download(
             context = context,
             url = sourceUrl,
             destinationPath = destination.absolutePath,
@@ -138,7 +138,9 @@ internal class HlsPackageDownloader(private val context: Context) {
             cachePolicy = "Reload",
             maxResponseBytes = MAX_RESOURCE_BYTES,
         )
-        require(completed && destination.isFile) { "HLS resource download failed" }
+        require(response.statusCode in 200..299 && destination.isFile) {
+            "HLS resource download failed with HTTP ${response.statusCode}"
+        }
     }
 
     private fun selectAudioVariant(lines: List<String>, sourceUrl: String): String? {

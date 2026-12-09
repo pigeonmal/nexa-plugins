@@ -59,6 +59,8 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 @Composable
 public fun CameraViewImpl(
@@ -211,11 +213,14 @@ private class CameraCaptureController(private val context: Context) {
     private var lastBarcodeScanTimeNanos = 0L
     private var lastBarcodeValue: String? = null
     private var lastBarcodeTimeNanos = 0L
+    private val frameDeliveryPending = AtomicBoolean(false)
+    private val pendingFrame = AtomicReference<CameraFrame?>(null)
+    private val frameDispatch = Runnable { deliverPendingFrame() }
     @Volatile private var isDisposed = false
     private var onPhotoCaptured: ((String) -> Unit)? = null
     private var onVideoCaptured: ((String) -> Unit)? = null
     private var onBarcodeDetected: ((CameraBarcode) -> Unit)? = null
-    private var onFrameAvailable: ((CameraFrame) -> Unit)? = null
+    @Volatile private var onFrameAvailable: ((CameraFrame) -> Unit)? = null
     private var onFailed: ((CameraError) -> Unit)? = null
 
     fun updateCallbacks(
@@ -272,6 +277,9 @@ private class CameraCaptureController(private val context: Context) {
     fun dispose() {
         if (isDisposed) return
         isDisposed = true
+        pendingFrame.set(null)
+        mainHandler.removeCallbacks(frameDispatch)
+        frameDeliveryPending.set(false)
         recording?.stop()
         recording = null
         provider?.unbindAll()
@@ -471,10 +479,14 @@ private class CameraCaptureController(private val context: Context) {
         }
 
         try {
+            val sequence = ++frameSequence
             val now = SystemClock.elapsedRealtimeNanos()
             val intervalNanos = 1_000_000_000L / current.maxFramesPerSecond
             val scanner = analysisScanner
-            val shouldEmitFrame = current.imageStreamEnabled && now - lastFrameTimeNanos >= intervalNanos
+            val shouldEmitFrame = current.imageStreamEnabled &&
+                onFrameAvailable != null &&
+                now - lastFrameTimeNanos >= intervalNanos &&
+                frameDeliveryPending.compareAndSet(false, true)
             val scannerToScan = scanner?.takeIf {
                 current.barcodeScanningEnabled && now - lastBarcodeScanTimeNanos >= intervalNanos &&
                     scannerCanStart(it)
@@ -486,9 +498,17 @@ private class CameraCaptureController(private val context: Context) {
             }
             if (shouldEmitFrame) {
                 lastFrameTimeNanos = now
-                val frame = image.toI420Frame(++frameSequence)
-                mainHandler.post {
-                    if (!isDisposed) onFrameAvailable?.invoke(frame)
+                try {
+                    val frame = image.toI420Frame(sequence)
+                    if (isDisposed || onFrameAvailable == null) {
+                        releaseFrameDelivery()
+                    } else {
+                        pendingFrame.set(frame)
+                        if (!mainHandler.post(frameDispatch)) releaseFrameDelivery()
+                    }
+                } catch (failure: Exception) {
+                    releaseFrameDelivery()
+                    throw failure
                 }
             }
 
@@ -632,6 +652,20 @@ private class CameraCaptureController(private val context: Context) {
         Barcode.FORMAT_UPC_A -> CameraBarcodeFormat.upcA
         Barcode.FORMAT_UPC_E -> CameraBarcodeFormat.upcE
         else -> null
+    }
+
+    private fun deliverPendingFrame() {
+        val frame = pendingFrame.getAndSet(null)
+        try {
+            if (!isDisposed && frame != null) onFrameAvailable?.invoke(frame)
+        } finally {
+            frameDeliveryPending.set(false)
+        }
+    }
+
+    private fun releaseFrameDelivery() {
+        pendingFrame.set(null)
+        frameDeliveryPending.set(false)
     }
 
     private companion object {

@@ -102,6 +102,7 @@ Create one handle for the database name your app uses. Set `sharedWithWidgets` t
 | `queryRaw(sql: String, parameters: Array<Value>)` | `async -> QueryResult throws Failure` | Returns column names and rows whose cells use the typed `Value` enum. |
 | `migrate(migrations: Array<Migration>)` | `async -> Int32 throws Failure` | Runs sequential pending migrations and returns the applied schema version. |
 | `userVersion()` | `async -> Int32 throws Failure` | Reads SQLite `PRAGMA user_version`. |
+| `filePath()` | `async -> String throws Failure` | Opens the database if needed and returns its canonical path for read-only native plugin integrations. |
 | `observe()` | `InvalidationSubscription` | Creates a subscription notified on any write to the database. |
 | `observeTables(tables: Array<String>)` | `InvalidationSubscription` | Creates a subscription notified only when listed tables are modified. |
 | `attach(subscription: InvalidationSubscription)` | `Void` | Attaches a reusable subscription to observe all tables. |

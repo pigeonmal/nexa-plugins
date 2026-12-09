@@ -309,6 +309,10 @@ public class DatabaseImpl(
         synchronized(lock) { requireDatabase().version }
     }
 
+    override suspend fun filePath(): String = withContext(Dispatchers.IO) {
+        synchronized(lock) { requireDatabase().path }
+    }
+
     override fun dispose() {
         if (disposed.compareAndSet(false, true)) {
             try {

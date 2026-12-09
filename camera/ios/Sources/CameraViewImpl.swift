@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import Accelerate
 import Foundation
 import SwiftUI
 import UIKit
@@ -657,16 +658,58 @@ private final class CameraCaptureEngine: NSObject, @unchecked Sendable,
             let yDestination = destination
             let uDestination = destination.advanced(by: ySize)
             let vDestination = uDestination.advanced(by: chromaSize)
-            for row in 0..<height {
-                memcpy(yDestination.advanced(by: row * width), ySource.advanced(by: row * yStride), width)
+            if yStride == width {
+                memcpy(yDestination, ySource, ySize)
+            } else {
+                for row in 0..<height {
+                    memcpy(yDestination.advanced(by: row * width), ySource.advanced(by: row * yStride), width)
+                }
             }
-            for row in 0..<chromaHeight {
-                let sourceRow = uv.advanced(by: row * uvStride)
-                let uRow = uDestination.advanced(by: row * chromaWidth)
-                let vRow = vDestination.advanced(by: row * chromaWidth)
-                for column in 0..<chromaWidth {
-                    uRow[column] = sourceRow[column * 2]
-                    vRow[column] = sourceRow[column * 2 + 1]
+            var srcPtrs: (UnsafeRawPointer?, UnsafeRawPointer?) = (UnsafeRawPointer(uv), UnsafeRawPointer(uv.advanced(by: 1)))
+            var uBuf = vImage_Buffer(
+                data: uDestination,
+                height: vImagePixelCount(chromaHeight),
+                width: vImagePixelCount(chromaWidth),
+                rowBytes: chromaWidth
+            )
+            var vBuf = vImage_Buffer(
+                data: vDestination,
+                height: vImagePixelCount(chromaHeight),
+                width: vImagePixelCount(chromaWidth),
+                rowBytes: chromaWidth
+            )
+            let vImageError: vImage_Error = withUnsafeMutablePointer(to: &srcPtrs) { srcTuplePtr in
+                withUnsafePointer(to: &uBuf) { uPointer in
+                    withUnsafePointer(to: &vBuf) { vPointer in
+                        var dstPtrs: (UnsafePointer<vImage_Buffer>?, UnsafePointer<vImage_Buffer>?) = (uPointer, vPointer)
+                        return withUnsafeMutablePointer(to: &dstPtrs) { dstTuplePtr in
+                            srcTuplePtr.withMemoryRebound(to: UnsafeRawPointer?.self, capacity: 2) { srcBase in
+                                dstTuplePtr.withMemoryRebound(to: UnsafePointer<vImage_Buffer>?.self, capacity: 2) { dstBase in
+                                    vImageConvert_ChunkyToPlanar8(
+                                        srcBase,
+                                        dstBase,
+                                        2,
+                                        2,
+                                        vImagePixelCount(chromaWidth),
+                                        vImagePixelCount(chromaHeight),
+                                        uvStride,
+                                        vImage_Flags(kvImageNoFlags)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if vImageError != kvImageNoError {
+                for row in 0..<chromaHeight {
+                    let sourceRow = uv.advanced(by: row * uvStride)
+                    let uRow = uDestination.advanced(by: row * chromaWidth)
+                    let vRow = vDestination.advanced(by: row * chromaWidth)
+                    for column in 0..<chromaWidth {
+                        uRow[column] = sourceRow[column * 2]
+                        vRow[column] = sourceRow[column * 2 + 1]
+                    }
                 }
             }
         }

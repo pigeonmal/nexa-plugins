@@ -8,7 +8,7 @@ plugin {
     ios {
         minVersion: "17.0"
         sources: ["ios/Sources/**/*.swift"]
-        frameworks: ["AVFoundation"]
+        frameworks: ["AVFoundation", "Accelerate"]
         usageDescriptions {
             NSCameraUsageDescription: "Use the camera features you open in this app."
             NSMicrophoneUsageDescription: "Record audio when you start a camera video recording with audio enabled."

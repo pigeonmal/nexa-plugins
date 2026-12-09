@@ -716,6 +716,18 @@ private fun ImageProxy.toI420Frame(sequence: Long): CameraFrame {
     )
 }
 
+private val planeScratchBuffer = java.lang.ThreadLocal<ByteArray>()
+
+private fun acquireScratchBuffer(requiredSize: Int): ByteArray {
+    val existing = planeScratchBuffer.get()
+    if (existing != null && existing.size >= requiredSize) {
+        return existing
+    }
+    val allocated = ByteArray(requiredSize)
+    planeScratchBuffer.set(allocated)
+    return allocated
+}
+
 private fun copyPlane(
     plane: ImageProxy.PlaneProxy,
     destination: ByteArray,
@@ -723,21 +735,48 @@ private fun copyPlane(
     width: Int,
     height: Int,
 ) {
+    if (width <= 0 || height <= 0) return
     val buffer: ByteBuffer = plane.buffer.duplicate()
     val base = buffer.position()
     val rowStride = plane.rowStride
     val pixelStride = plane.pixelStride
     var target = destinationOffset
-    for (row in 0 until height) {
-        val rowOffset = base + row * rowStride
-        if (pixelStride == 1) {
-            buffer.position(rowOffset)
+    if (pixelStride == 1 && rowStride == width) {
+        buffer.position(base)
+        buffer.get(destination, target, width * height)
+        return
+    }
+    if (pixelStride == 1) {
+        for (row in 0 until height) {
+            buffer.position(base + row * rowStride)
             buffer.get(destination, target, width)
             target += width
-        } else {
+        }
+        return
+    }
+    val rowSpan = (width - 1) * pixelStride + 1
+    val planeSpan = (height - 1) * rowStride + rowSpan
+    if (base + planeSpan <= buffer.limit()) {
+        val scratch = acquireScratchBuffer(planeSpan)
+        buffer.position(base)
+        buffer.get(scratch, 0, planeSpan)
+        for (row in 0 until height) {
+            var src = row * rowStride
             for (column in 0 until width) {
-                destination[target++] = buffer.get(rowOffset + column * pixelStride)
+                destination[target++] = scratch[src]
+                src += pixelStride
             }
+        }
+        return
+    }
+    val scratch = acquireScratchBuffer(rowSpan)
+    for (row in 0 until height) {
+        buffer.position(base + row * rowStride)
+        buffer.get(scratch, 0, rowSpan)
+        var src = 0
+        for (column in 0 until width) {
+            destination[target++] = scratch[src]
+            src += pixelStride
         }
     }
 }

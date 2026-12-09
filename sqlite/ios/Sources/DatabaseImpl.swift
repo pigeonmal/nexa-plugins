@@ -231,6 +231,16 @@ public final class DatabaseImpl: DatabaseSpec {
         return try unwrap(result)
     }
 
+    public func filePath() async throws(Failure) -> String {
+        let result = await connection.perform { database in
+            guard let path = sqlite3_db_filename(database, "main"), path.pointee != 0 else {
+                throw SQLiteFailure.openFailed("Database file path is unavailable")
+            }
+            return String(cString: path)
+        }
+        return try unwrap(result)
+    }
+
     public func observe() -> InvalidationSubscriptionImpl {
         SQLiteInvalidationCenter.observe(invalidationKey)
     }

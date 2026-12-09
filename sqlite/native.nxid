@@ -97,6 +97,9 @@ native class Database {
     /// committed write changes at least one listed table. Table names are
     /// matched case-insensitively, like SQLite identifiers.
     fn observeTables(tables: Array<String>) -> InvalidationSubscription
+    /// Returns this database's canonical path for read-only native plugin integrations.
+    /// Opens the database if needed and reports SQLite errors as `Failure`.
+    async fn filePath() -> String throws Failure
     /// Attaches a reusable subscription handle. Call from OnAppear, then
     /// dispose it from OnDisappear; a later OnAppear may attach it again.
     fn attach(subscription: InvalidationSubscription)

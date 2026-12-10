@@ -23,34 +23,32 @@ app WebViewDemo {
     state failure = ""
     state cookieHeader = ""
 
-    body {
-        Column {
-            WebView.BrowserView(
-                url: "https://example.com",
-                javaScriptEnabled: true,
-                offlineCacheEnabled: true,
-                allowedMessageOrigins: ["https://example.com"],
-                message: outgoingMessage,
-                script: "window.Nexa.postMessage('Page is ready')",
-                cookieRequestURL: "https://example.com"
-            ).onMessageReceived { value ->
-                incomingMessage = value
-            }.onNavigated { url ->
-                currentUrl = url
-            }.onFailed { message ->
-                failure = message
-            }.onCookiesRead { address, cookies ->
-                cookieHeader = cookies
-            }
-
-            Button("Send another message") {
-                outgoingMessage = "Second Nexa message"
-            }
-            Text(currentUrl)
-            Text(incomingMessage)
-            Text(failure)
-            Text("Cookie header length: \\(cookieHeader.count)")
+    Column {
+        WebView.BrowserView(
+            url: "https://example.com",
+            javaScriptEnabled: true,
+            offlineCacheEnabled: true,
+            allowedMessageOrigins: ["https://example.com"],
+            message: outgoingMessage,
+            script: "window.Nexa.postMessage('Page is ready')",
+            cookieRequestURL: "https://example.com"
+        ).onMessageReceived { value ->
+            incomingMessage = value
+        }.onNavigated { url ->
+            currentUrl = url
+        }.onFailed { message ->
+            failure = message
+        }.onCookiesRead { address, cookies ->
+            cookieHeader = cookies
         }
+
+        Button("Send another message") {
+            outgoingMessage = "Second Nexa message"
+        }
+        Text(currentUrl)
+        Text(incomingMessage)
+        Text(failure)
+        Text("Cookie header length: \\(cookieHeader.count)")
     }
 }
 ```

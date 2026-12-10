@@ -25,10 +25,8 @@ app VideoPlayerRouteSharing {
         }
     }
 
-    body {
-        OnDisappear {
-            sharedPlayer.dispose()
-        }
-        NavigationStack(root: Library)
+    onDisappear {
+        sharedPlayer.dispose()
     }
+    NavigationStack(root: Library)
 }

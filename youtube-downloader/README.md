@@ -50,13 +50,11 @@ app VideoStreamScreen {
         }
     }
 
-    body {
-        Column(gap: 12, padding: 24) {
-            Text(videoTitle, font: .headline)
-            Text("Client: \(clientUsed)", font: .subheadline)
-            if !streamUrl.isEmpty {
-                Text("Stream ready for playback", font: .caption)
-            }
+    Column(gap: 12, padding: 24) {
+        Text(videoTitle, font: .headline)
+        Text("Client: \(clientUsed)", font: .subheadline)
+        if !streamUrl.isEmpty {
+            Text("Stream ready for playback", font: .caption)
         }
     }
 }

@@ -12,12 +12,12 @@ struct Note {
 class DatabaseHelper {
     let database = SQLite.Database("conformance", false)
     let migrations = [
-        SQLite.Migration(1, [
-            "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL, score REAL NOT NULL, payload BLOB, optional_text TEXT)",
-        ]),
-        SQLite.Migration(2, [
-            "ALTER TABLE notes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
-        ]),
+    SQLite.Migration(1, [
+    "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL, score REAL NOT NULL, payload BLOB, optional_text TEXT)",
+    ]),
+    SQLite.Migration(2, [
+    "ALTER TABLE notes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+    ]),
     ]
     let notes = database.observeQuery<Note>("SELECT id, title, score, payload, optional_text AS optionalText, archived FROM notes", [])
 
@@ -27,7 +27,7 @@ class DatabaseHelper {
             return version
         } catch {
             else {
-                return -1
+                return - 1
             }
         }
     }
@@ -38,7 +38,7 @@ class DatabaseHelper {
             return version
         } catch {
             else {
-                return -1
+                return - 1
             }
         }
     }
@@ -46,19 +46,19 @@ class DatabaseHelper {
     async fn insertInitialNotes() -> Array<SQLite.ExecutionResult> {
         try {
             let results = await database.executeTransaction([
-                SQLite.Statement(
-                    "INSERT OR REPLACE INTO notes (id, title, score, payload, optional_text, archived) VALUES (?, ?, ?, ?, ?, ?)",
-                    [41, "nexa", 2.5, Bytes.fromText(text: "blob-value"), null, false]
-                ),
-                SQLite.Statement(
-                    "UPDATE notes SET archived = ? WHERE id = ?",
-                    [true, 41]
-                ),
+            SQLite.Statement(
+            "INSERT OR REPLACE INTO notes (id, title, score, payload, optional_text, archived) VALUES (?, ?, ?, ?, ?, ?)",
+            [41, "nexa", 2.5, Bytes.fromText(text: "blob-value"), null, false]
+            ),
+            SQLite.Statement(
+            "UPDATE notes SET archived = ? WHERE id = ?",
+            [true, 41]
+            ),
             ])
             return results
         } catch {
             else {
-                return []
+                return[]
             }
         }
     }
@@ -66,8 +66,8 @@ class DatabaseHelper {
     async fn updateArchived(id: Int64, archived: Bool) -> SQLite.ExecutionResult {
         try {
             let res = await database.execute(
-                "UPDATE notes SET archived = ? WHERE id = ?",
-                [archived, id]
+            "UPDATE notes SET archived = ? WHERE id = ?",
+            [archived, id]
             )
             return res
         } catch {
@@ -81,8 +81,8 @@ class DatabaseHelper {
         try {
             let autoIncrementID: Int64? = null
             let res = await database.execute(
-                "INSERT INTO notes (id, title, score, payload, optional_text, archived) VALUES (?, ?, ?, ?, ?, ?)",
-                [autoIncrementID, title, score, null, null, false]
+            "INSERT INTO notes (id, title, score, payload, optional_text, archived) VALUES (?, ?, ?, ?, ?, ?)",
+            [autoIncrementID, title, score, null, null, false]
             )
             return res
         } catch {
@@ -95,8 +95,8 @@ class DatabaseHelper {
     async fn insertBatch(rows: Array<Array<SQLite.Value>>) -> SQLite.ExecutionResult {
         try {
             let res = await database.executeBatch(
-                "INSERT OR REPLACE INTO notes (id, title, score, payload, optional_text, archived) VALUES (?, ?, ?, ?, ?, ?)",
-                rows
+            "INSERT OR REPLACE INTO notes (id, title, score, payload, optional_text, archived) VALUES (?, ?, ?, ?, ?, ?)",
+            rows
             )
             return res
         } catch {
@@ -109,13 +109,13 @@ class DatabaseHelper {
     async fn findNote(id: Int64) -> Array<Note> {
         try {
             let res: Array<Note> = await database.query(
-                "SELECT id, title, score, payload, optional_text AS optionalText, archived FROM notes WHERE id = ?",
-                [id]
+            "SELECT id, title, score, payload, optional_text AS optionalText, archived FROM notes WHERE id = ?",
+            [id]
             )
             return res
         } catch {
             else {
-                return []
+                return[]
             }
         }
     }
@@ -123,8 +123,8 @@ class DatabaseHelper {
     async fn findRawNote(id: Int64) -> SQLite.QueryResult {
         try {
             let res = await database.queryRaw(
-                "SELECT id, title FROM notes WHERE id = ?",
-                [id]
+            "SELECT id, title FROM notes WHERE id = ?",
+            [id]
             )
             return res
         } catch {
@@ -137,18 +137,17 @@ class DatabaseHelper {
     async fn attemptFailingTransaction() -> String {
         try {
             await database.executeTransaction([
-                SQLite.Statement(
-                    "INSERT INTO notes (id, title, score) VALUES (?, ?, ?)",
-                    [45, "rollback", 1.0]
-                ),
-                SQLite.Statement("INSERT INTO missing_table VALUES (1)", []),
+            SQLite.Statement(
+            "INSERT INTO notes (id, title, score) VALUES (?, ?, ?)",
+            [45, "rollback", 1.0]
+            ),
+            SQLite.Statement("INSERT INTO missing_table VALUES (1)", []),
             ])
             return ""
         } catch {
             case SQLite.Failure.transactionFailed(message) {
                 return message
-            }
-            else {
+            } else {
                 return "unexpected"
             }
         }
@@ -164,21 +163,18 @@ class DatabaseHelper {
 }
 
 component NoteRow(note: Note, index: Int32) {
-    body {
-        Row {
-            Text("#\(index) \(note.title)")
-            Text("(\(note.score))")
-        }
+    Row {
+        Text("#\(index) \(note.title)")
+        Text("(\(note.score))")
     }
 }
 
 component ReactiveNoteList(notes: Signal<Array<Note>>) {
-    body {
-        Column {
-            Text("Observed notes: \(notes.value.count)")
-            FastList(notes.value, key: .title) { note, index in
-                NoteRow(note: note, index: index)
-            }
+    Column {
+        Text("Observed notes: \(notes.value.count)")
+        FastList(notes.value, key:.title) {
+            note, index in
+            NoteRow(note: note, index: index)
         }
     }
 }
@@ -200,99 +196,97 @@ app SQLiteConformance {
     state rollbackError = ""
     state afterRollback = SQLite.QueryResult([], [])
 
-    body {
-        OnAppear async {
-            dbHelper.attach(invalidationSubscription)
-            invalidationSubscription.invalidated {
-                invalidationCount += 1
-            }
-
-            migratedVersion = await dbHelper.migrate()
-            currentVersion = await dbHelper.currentVersion()
-            if migratedVersion == 2 && currentVersion == 2 {
-                Log.info(message: "SQLITE_MIGRATION_PASS")
-            } else {
-                Log.error(message: "SQLITE_MIGRATION_FAIL")
-            }
-
-            inserted = await dbHelper.insertInitialNotes()
-            if inserted.count == 2 && inserted[0].rowsAffected == 1 {
-                Log.info(message: "SQLITE_TRANSACTION_COMMIT_PASS")
-            } else {
-                Log.error(message: "SQLITE_TRANSACTION_COMMIT_FAIL")
-            }
-
-            directExecution = await dbHelper.updateArchived(41, false)
-            if directExecution.rowsAffected == 1 && directExecution.lastInsertRowId == 0 {
-                Log.info(message: "SQLITE_EXECUTE_PASS")
-            } else {
-                Log.error(message: "SQLITE_EXECUTE_FAIL")
-            }
-
-            let autoIncrementExecution = await dbHelper.insertNote("auto increment", 0.5)
-            let autoIncrementNotes: Array<Note> = await dbHelper.findNote(autoIncrementExecution.lastInsertRowId)
-            if autoIncrementNotes.count == 1
-                && (autoIncrementNotes[0].id ?? 0) == autoIncrementExecution.lastInsertRowId {
-                Log.info(message: "SQLITE_OPTIONAL_ID_PASS")
-            } else {
-                Log.error(message: "SQLITE_OPTIONAL_ID_FAIL")
-            }
-
-            batchExecution = await dbHelper.insertBatch([
-                [43, "batch one", 3.5, null, null, true],
-                [44, "batch two", 4.5, Bytes.fromText(text: "batch"), "saved", false],
-            ])
-            if batchExecution.rowsAffected == 2 && batchExecution.lastInsertRowId == 44 {
-                Log.info(message: "SQLITE_BATCH_PASS")
-            } else {
-                Log.error(message: "SQLITE_BATCH_FAIL")
-            }
-
-            selected = await dbHelper.findNote(41)
-            let expectedSelectedID: Int64 = 41
-            if selected.count == 1
-                && (selected[0].id ?? expectedSelectedID) == expectedSelectedID
-                && selected[0].title == "nexa"
-                && selected[0].score == 2.5
-                && Bytes.count(bytes: selected[0].payload ?? Bytes.fromText(text: "")) == 10
-                && selected[0].optionalText == null
-                && !selected[0].archived {
-                Log.info(message: "SQLITE_TYPED_QUERY_PASS")
-                status = "SQLite query passed"
-            } else {
-                Log.error(message: "SQLITE_TYPED_QUERY_FAIL")
-            }
-
-            rawSelected = await dbHelper.findRawNote(41)
-            if rawSelected.columnNames.count == 2 && rawSelected.rows.count == 1 {
-                Log.info(message: "SQLITE_RAW_QUERY_PASS")
-            } else {
-                Log.error(message: "SQLITE_RAW_QUERY_FAIL")
-            }
-
-            rollbackError = await dbHelper.attemptFailingTransaction()
-            afterRollback = await dbHelper.findRawNote(45)
-            if afterRollback.rows.isEmpty && rollbackError != "" {
-                Log.info(message: "SQLITE_TRANSACTION_ROLLBACK_PASS")
-            } else {
-                Log.error(message: "SQLITE_TRANSACTION_ROLLBACK_FAIL")
-            }
-
-            if invalidationCount > 0 {
-                Log.info(message: "SQLITE_REACTIVE_INVALIDATION_PASS")
-            } else {
-                Log.error(message: "SQLITE_REACTIVE_INVALIDATION_FAIL")
-            }
-            dbHelper.dispose()
-            Log.info(message: "SQLITE_DISPOSE_PASS")
+    onAppear async {
+        dbHelper.attach(invalidationSubscription)
+        invalidationSubscription.invalidated {
+            invalidationCount += 1
         }
-        OnDisappear {
-            invalidationSubscription.dispose()
+
+        migratedVersion = await dbHelper.migrate()
+        currentVersion = await dbHelper.currentVersion()
+        if migratedVersion == 2 && currentVersion == 2 {
+            Log.info(message: "SQLITE_MIGRATION_PASS")
+        } else {
+            Log.error(message: "SQLITE_MIGRATION_FAIL")
         }
-        Column {
-            Text("SQLite conformance")
-            Text(status)
-            ReactiveNoteList(notes: observedNotes)
+
+        inserted = await dbHelper.insertInitialNotes()
+        if inserted.count == 2 && inserted[0].rowsAffected == 1 {
+            Log.info(message: "SQLITE_TRANSACTION_COMMIT_PASS")
+        } else {
+            Log.error(message: "SQLITE_TRANSACTION_COMMIT_FAIL")
         }
+
+        directExecution = await dbHelper.updateArchived(41, false)
+        if directExecution.rowsAffected == 1 && directExecution.lastInsertRowId == 0 {
+            Log.info(message: "SQLITE_EXECUTE_PASS")
+        } else {
+            Log.error(message: "SQLITE_EXECUTE_FAIL")
+        }
+
+        let autoIncrementExecution = await dbHelper.insertNote("auto increment", 0.5)
+        let autoIncrementNotes: Array<Note> = await dbHelper.findNote(autoIncrementExecution.lastInsertRowId)
+        if autoIncrementNotes.count == 1
+        && (autoIncrementNotes[0].id ?? 0) == autoIncrementExecution.lastInsertRowId {
+            Log.info(message: "SQLITE_OPTIONAL_ID_PASS")
+        } else {
+            Log.error(message: "SQLITE_OPTIONAL_ID_FAIL")
+        }
+
+        batchExecution = await dbHelper.insertBatch([
+        [43, "batch one", 3.5, null, null, true],
+        [44, "batch two", 4.5, Bytes.fromText(text: "batch"), "saved", false],
+        ])
+        if batchExecution.rowsAffected == 2 && batchExecution.lastInsertRowId == 44 {
+            Log.info(message: "SQLITE_BATCH_PASS")
+        } else {
+            Log.error(message: "SQLITE_BATCH_FAIL")
+        }
+
+        selected = await dbHelper.findNote(41)
+        let expectedSelectedID: Int64 = 41
+        if selected.count == 1
+        && (selected[0].id ?? expectedSelectedID) == expectedSelectedID
+        && selected[0].title == "nexa"
+        && selected[0].score == 2.5
+        && Bytes.count(bytes: selected[0].payload ?? Bytes.fromText(text: "")) == 10
+        && selected[0].optionalText == null
+        &&!selected[0].archived {
+            Log.info(message: "SQLITE_TYPED_QUERY_PASS")
+            status = "SQLite query passed"
+        } else {
+            Log.error(message: "SQLITE_TYPED_QUERY_FAIL")
+        }
+
+        rawSelected = await dbHelper.findRawNote(41)
+        if rawSelected.columnNames.count == 2 && rawSelected.rows.count == 1 {
+            Log.info(message: "SQLITE_RAW_QUERY_PASS")
+        } else {
+            Log.error(message: "SQLITE_RAW_QUERY_FAIL")
+        }
+
+        rollbackError = await dbHelper.attemptFailingTransaction()
+        afterRollback = await dbHelper.findRawNote(45)
+        if afterRollback.rows.isEmpty && rollbackError != "" {
+            Log.info(message: "SQLITE_TRANSACTION_ROLLBACK_PASS")
+        } else {
+            Log.error(message: "SQLITE_TRANSACTION_ROLLBACK_FAIL")
+        }
+
+        if invalidationCount > 0 {
+            Log.info(message: "SQLITE_REACTIVE_INVALIDATION_PASS")
+        } else {
+            Log.error(message: "SQLITE_REACTIVE_INVALIDATION_FAIL")
+        }
+        dbHelper.dispose()
+        Log.info(message: "SQLITE_DISPOSE_PASS")
+    }
+    onDisappear {
+        invalidationSubscription.dispose()
+    }
+    Column {
+        Text("SQLite conformance")
+        Text(status)
+        ReactiveNoteList(notes: observedNotes)
     }
 }

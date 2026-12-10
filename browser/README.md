@@ -23,17 +23,15 @@ app PrivacyLinks {
     state status: String = "Choose a privacy link"
     state openTask: TaskHandle? = null
 
-    body {
-        Column(gap: 12) {
-            Text(status)
-            Button("Open privacy policy") {
-                Task.launch(handle: openTask, executor: TaskExecutor.Main) {
-                    try {
-                        await browser.openInApp("https://www.mozilla.org/privacy/", "#1E88E5")
-                        status = "Privacy policy opened"
-                    } catch {
-                        status = "Could not open the browser"
-                    }
+    Column(gap: 12) {
+        Text(status)
+        Button("Open privacy policy") {
+            Task.launch(handle: openTask, executor: TaskExecutor.Main) {
+                try {
+                    await browser.openInApp("https://www.mozilla.org/privacy/", "#1E88E5")
+                    status = "Privacy policy opened"
+                } catch {
+                    status = "Could not open the browser"
                 }
             }
         }

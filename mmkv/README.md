@@ -26,21 +26,19 @@ app ReadingPreferences {
     state theme: String = store.getString("theme") ?? "system"
     state dailyGoal: Int32 = store.getInt32("daily-goal") ?? 20
 
-    body {
-        Column(gap: 12) {
-            Text("Theme: \(theme)")
-            Text("Daily reading goal: \(dailyGoal) minutes")
-            Button("Use dark theme") {
-                let saved = store.setString("theme", "dark")
-                if saved { theme = "dark" }
-            }
-            Button("Increase daily goal") {
-                dailyGoal = dailyGoal + 5
-                store.setInt32("daily-goal", dailyGoal)
-            }
-            Button("Save preferences object") {
-                store.setObject("reader-preferences", ReaderPreferences(theme, dailyGoal))
-            }
+    Column(gap: 12) {
+        Text("Theme: \(theme)")
+        Text("Daily reading goal: \(dailyGoal) minutes")
+        Button("Use dark theme") {
+            let saved = store.setString("theme", "dark")
+            if saved { theme = "dark" }
+        }
+        Button("Increase daily goal") {
+            dailyGoal = dailyGoal + 5
+            store.setInt32("daily-goal", dailyGoal)
+        }
+        Button("Save preferences object") {
+            store.setObject("reader-preferences", ReaderPreferences(theme, dailyGoal))
         }
     }
 }

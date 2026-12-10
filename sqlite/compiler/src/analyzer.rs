@@ -534,7 +534,7 @@ async fn prepare() -> Void {
     let version = await store.migrate(migrations)
 }
 app TodoApp {
-    body { Text("Todo") }
+     Text("Todo")
 }
 "#;
 
@@ -548,7 +548,7 @@ app TodoApp {
     /// 1. handles were resolved only from `App::globals`, but a `let` written
     ///    inside the app block lands in `App::states`, so no database was found;
     /// 2. only declarations and function bodies were walked, so a `migrate` call
-    ///    inside `OnAppear async` was invisible and the schema never existed;
+    ///    inside `onAppear async` was invisible and the schema never existed;
     /// 3. assignment targets carried no expected type, so a typed query assigned
     ///    to a declared `Array<Todo>` state had no row type to check against.
     const APP_SCOPED: &str = r#"
@@ -558,11 +558,9 @@ app TodoApp {
     let store = SQLite.Database("todos", false)
     let migrations = [SQLite.Migration(1, ["CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)"])]
     state todos: Array<Todo> = []
-    body {
-        OnAppear async {
-            await store.migrate(migrations)
-            todos = await store.query("SELECT id, title FROM todos WHERE id = ?", [1])
-        }
+    onAppear async {
+        await store.migrate(migrations)
+        todos = await store.query("SELECT id, title FROM todos WHERE id = ?", [1])
     }
 }
 "#;
@@ -673,17 +671,17 @@ app TodoApp {
     }
 
     /// A component that owns the database itself, which is the shape a real app
-    /// uses for a feature screen. Custom components get their own `body`, so the
-    /// node walk has to reach them as well as the app body.
+    /// uses for a feature screen. Custom components own their UI nodes, so the
+    /// node walk has to reach them as well as the app's nodes.
     #[test]
     fn validates_a_database_opened_inside_a_custom_component() {
         let source = APP_SCOPED.replace(
             "app TodoApp {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]",
-            "component TodoList() {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]\n    state todos: Array<Todo> = []\n    body {\n        Button(\"Load\") {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n        }\n    }\n}\napp TodoApp {",
+            "component TodoList() {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]\n    state todos: Array<Todo> = []\n    \n        Button(\"Load\") {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n    }\n}\napp TodoApp {",
         )
         .replace(
-            "    state todos: Array<Todo> = []\n    body {\n        OnAppear async {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n        }\n    }",
-            "    body {\n        TodoList()\n    }",
+            "    state todos: Array<Todo> = []\n    onAppear async {\n        await store.migrate(migrations)\n        todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n    }",
+            "    TodoList()",
         );
         let messages = error_messages(&source);
         assert!(
@@ -697,11 +695,11 @@ app TodoApp {
         let source = APP_SCOPED
             .replace(
                 "app TodoApp {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]",
-                "component TodoList() {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]\n    state todos: Array<Todo> = []\n    body {\n        Button(\"Load\") {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM missing WHERE id = ?\", [1])\n        }\n    }\n}\napp TodoApp {",
+                "component TodoList() {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]\n    state todos: Array<Todo> = []\n    \n        Button(\"Load\") {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM missing WHERE id = ?\", [1])\n    }\n}\napp TodoApp {",
             )
             .replace(
-                "    state todos: Array<Todo> = []\n    body {\n        OnAppear async {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n        }\n    }",
-                "    body {\n        TodoList()\n    }",
+                "    state todos: Array<Todo> = []\n    onAppear async {\n        await store.migrate(migrations)\n        todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n    }",
+                "    TodoList()",
             );
         let messages = error_messages(&source);
         assert!(
@@ -711,16 +709,16 @@ app TodoApp {
     }
 
     /// A named screen owns its own scope, exactly as a component does, and its
-    /// body carries the same kinds of calls.
+    /// declaration block carries the same kinds of calls.
     #[test]
     fn validates_a_database_opened_inside_a_named_screen() {
         let source = APP_SCOPED.replace(
             "app TodoApp {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]",
-            "screen TodoScreen {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]\n    state todos: Array<Todo> = []\n    body {\n        Button(\"Load\") {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n        }\n    }\n}\napp TodoApp {",
+            "screen TodoScreen {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]\n    state todos: Array<Todo> = []\n    \n        Button(\"Load\") {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n    }\n}\napp TodoApp {",
         )
         .replace(
-            "    state todos: Array<Todo> = []\n    body {\n        OnAppear async {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n        }\n    }",
-            "    body {\n        NavigationStack(root: TodoScreen)\n    }",
+            "    state todos: Array<Todo> = []\n    onAppear async {\n        await store.migrate(migrations)\n        todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n    }",
+            "    NavigationStack(root: TodoScreen)",
         );
         let messages = error_messages(&source);
         assert!(
@@ -734,11 +732,11 @@ app TodoApp {
         let source = APP_SCOPED
             .replace(
                 "app TodoApp {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]",
-                "screen TodoScreen {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]\n    state todos: Array<Todo> = []\n    body {\n        Button(\"Load\") {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM gone WHERE id = ?\", [1])\n        }\n    }\n}\napp TodoApp {",
+                "screen TodoScreen {\n    let store = SQLite.Database(\"todos\", false)\n    let migrations = [SQLite.Migration(1, [\"CREATE TABLE todos (id INTEGER PRIMARY KEY, title TEXT NOT NULL)\"])]\n    state todos: Array<Todo> = []\n    \n        Button(\"Load\") {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM gone WHERE id = ?\", [1])\n    }\n}\napp TodoApp {",
             )
             .replace(
-                "    state todos: Array<Todo> = []\n    body {\n        OnAppear async {\n            await store.migrate(migrations)\n            todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n        }\n    }",
-                "    body {\n        NavigationStack(root: TodoScreen)\n    }",
+                "    state todos: Array<Todo> = []\n    onAppear async {\n        await store.migrate(migrations)\n        todos = await store.query(\"SELECT id, title FROM todos WHERE id = ?\", [1])\n    }",
+                "    NavigationStack(root: TodoScreen)",
             );
         let messages = error_messages(&source);
         assert!(
@@ -773,7 +771,7 @@ class NoteStore {
 }
 app NotesApp {
     let store = NoteStore()
-    body { Text("notes") }
+     Text("notes")
 }
 "#;
         let messages = error_messages(source);
@@ -802,7 +800,7 @@ class NoteStore {
 }
 app NotesApp {
     let store = NoteStore()
-    body { Text("notes") }
+     Text("notes")
 }
 "#;
         let messages = error_messages(source);
@@ -832,7 +830,7 @@ class NoteStore {
 }
 app NotesApp {
     let store = NoteStore()
-    body { Text("notes") }
+     Text("notes")
 }
 "#;
         // `notes` has two fields and the query projects one, so the column/field

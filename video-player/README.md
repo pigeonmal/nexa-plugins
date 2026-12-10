@@ -17,27 +17,23 @@ Backed by Apple `AVPlayer` + `AVPlayerLayer` on iOS and AndroidX `Media3` (ExoPl
 plugin "plugins/video-player" as VideoPlayer
 
 component PlayerSurface(player: VideoPlayer.VideoPlayer, title: String) {
-    body {
-        PlayerMedia(player: player, title: title)
-    }
+    PlayerMedia(player: player, title: title)
 }
 
 component PlayerMedia(player: VideoPlayer.VideoPlayer, title: String) {
     state tapped = false
 
-    body {
-        Pressable() {
-            VideoPlayer.VideoView(player: player) {
-                Column {
-                    Text(title)
-                    if tapped {
-                        Text("Tapped")
-                    }
+    Pressable() {
+        VideoPlayer.VideoView(player: player) {
+            Column {
+                Text(title)
+                if tapped {
+                    Text("Tapped")
                 }
             }
-        }.onTap {
-            tapped = true
         }
+    }.onTap {
+        tapped = true
     }
 }
 
@@ -50,67 +46,65 @@ app VideoPlayerDemo {
     state secondEnded = false
     state secondTapped = false
 
-    body {
-        OnAppear async {
-            player1.ended { firstEnded = true }
-            player2.ended { secondEnded = true }
-            try {
-                await player1.prepare("https://media.w3.org/2010/05/sintel/trailer.mp4")
-                player1.play()
-                await player2.prepare("https://media.w3.org/2010/05/sintel/trailer.mp4")
-            } catch {
-                case VideoPlayer.PlayerError.invalidUrl {
-                    loadFailed = true
-                }
-                case VideoPlayer.PlayerError.decodingFailed(message) {
-                    loadFailed = true
-                    loadError = message
-                }
+    onAppear async {
+        player1.ended { firstEnded = true }
+        player2.ended { secondEnded = true }
+        try {
+            await player1.prepare("https://media.w3.org/2010/05/sintel/trailer.mp4")
+            player1.play()
+            await player2.prepare("https://media.w3.org/2010/05/sintel/trailer.mp4")
+        } catch {
+            case VideoPlayer.PlayerError.invalidUrl {
+                loadFailed = true
+            }
+            case VideoPlayer.PlayerError.decodingFailed(message) {
+                loadFailed = true
+                loadError = message
             }
         }
-        OnDisappear {
-            player1.dispose()
-            player2.dispose()
+    }
+    onDisappear {
+        player1.dispose()
+        player2.dispose()
+    }
+    Column {
+        PlayerSurface(player: player1, title: "First player")
+        Pressable() {
+            VideoPlayer.VideoView(player: player2, controls: false, softwareDecodingEnabled: false) {
+                Text("Second player")
+            }
+        }.onTap {
+            secondTapped = true
         }
-        Column {
-            PlayerSurface(player: player1, title: "First player")
-            Pressable() {
-                VideoPlayer.VideoView(player: player2, controls: false, softwareDecodingEnabled: false) {
-                    Text("Second player")
-                }
-            }.onTap {
-                secondTapped = true
-            }
-            Button("Play first player") {
-                player1.play()
-            }
-            Button("Pause first player") {
-                player1.pause()
-            }
-            Button("Play second player") {
-                player2.play()
-            }
-            Button("Pause second player") {
-                player2.pause()
-            }
-            Button("Set first volume") {
-                player1.volume = 0.5
-            }
-            Button("Set second volume") {
-                player2.volume = 0.25
-            }
-            if loadFailed {
-                Text(loadError)
-            }
-            if firstEnded {
-                Text("First player ended")
-            }
-            if secondEnded {
-                Text("Second player ended")
-            }
-            if secondTapped {
-                Text("Second view tapped")
-            }
+        Button("Play first player") {
+            player1.play()
+        }
+        Button("Pause first player") {
+            player1.pause()
+        }
+        Button("Play second player") {
+            player2.play()
+        }
+        Button("Pause second player") {
+            player2.pause()
+        }
+        Button("Set first volume") {
+            player1.volume = 0.5
+        }
+        Button("Set second volume") {
+            player2.volume = 0.25
+        }
+        if loadFailed {
+            Text(loadError)
+        }
+        if firstEnded {
+            Text("First player ended")
+        }
+        if secondEnded {
+            Text("Second player ended")
+        }
+        if secondTapped {
+            Text("Second view tapped")
         }
     }
 }

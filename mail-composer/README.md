@@ -21,26 +21,24 @@ app FeedbackComposer {
     state status: String = "Ready to send feedback"
     state sendTask: TaskHandle? = null
 
-    body {
-        OnAppear {
-            composer.completed { result ->
-                status = "Mail flow completed: \(result)"
-            }
+    onAppear {
+        composer.completed { result ->
+            status = "Mail flow completed: \(result)"
         }
-        Column(gap: 12) {
-            Text(status)
-            Button("Write feedback email") {
-                Task.launch(handle: sendTask, executor: TaskExecutor.Main) {
-                    try {
-                        await composer.present(
-                            ["support@example.com"],
-                            "Feedback about Nexa Reader",
-                            "I would like to share feedback about the reading list."
-                        )
-                        status = "Mail composer opened"
-                    } catch {
-                        status = "Mail composer is unavailable"
-                    }
+    }
+    Column(gap: 12) {
+        Text(status)
+        Button("Write feedback email") {
+            Task.launch(handle: sendTask, executor: TaskExecutor.Main) {
+                try {
+                    await composer.present(
+                        ["support@example.com"],
+                        "Feedback about Nexa Reader",
+                        "I would like to share feedback about the reading list."
+                    )
+                    status = "Mail composer opened"
+                } catch {
+                    status = "Mail composer is unavailable"
                 }
             }
         }

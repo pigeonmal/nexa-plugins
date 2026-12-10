@@ -5,37 +5,39 @@ app MediaPickerDemo {
     state videoUris: Array<String> = []
     state errorMessage = ""
 
-    body {
-        Column {
-            MediaPicker.MediaPickerControl(isVideo: false, selectionLimit: 8) {
-                Text("Choose image")
-            }.onPicked { uris ->
-                imageUris = uris
-            }.onFailed { message ->
-                errorMessage = message
-            }
+    Column {
+        MediaPicker.MediaPickerControl(isVideo: false, selectionLimit: 8) {
+            Text("Choose image")
+        }.onPicked {
+            uris ->
+            imageUris = uris
+        }.onFailed {
+            message ->
+            errorMessage = message
+        }
 
-            MediaPicker.MediaPickerControl(isVideo: true, selectionLimit: 1) {
-                Text("Choose video")
-            }.onPicked { uris ->
-                videoUris = uris
-            }.onFailed { message ->
-                errorMessage = message
-            }
+        MediaPicker.MediaPickerControl(isVideo: true, selectionLimit: 1) {
+            Text("Choose video")
+        }.onPicked {
+            uris ->
+            videoUris = uris
+        }.onFailed {
+            message ->
+            errorMessage = message
+        }
 
-            Text("Selected images: \(imageUris.count)")
-            Text("Selected videos: \(videoUris.count)")
-            Text(errorMessage)
+        Text("Selected images: \(imageUris.count)")
+        Text("Selected videos: \(videoUris.count)")
+        Text(errorMessage)
 
-            Button("Release selected media") {
-                Task.launch(executor: TaskExecutor.Main) {
-                    let cache = MediaPicker.MediaPickerCache()
-                    let removedImages = await cache.removeMany(uris: imageUris)
-                    let removedVideos = await cache.removeMany(uris: videoUris)
-                    errorMessage = "Released \(removedImages + removedVideos) cached files."
-                    imageUris = []
-                    videoUris = []
-                }
+        Button("Release selected media") {
+            Task.launch(executor: TaskExecutor.Main) {
+                let cache = MediaPicker.MediaPickerCache()
+                let removedImages = await cache.removeMany(uris: imageUris)
+                let removedVideos = await cache.removeMany(uris: videoUris)
+                errorMessage = "Released \(removedImages + removedVideos) cached files."
+                imageUris = []
+                videoUris = []
             }
         }
     }

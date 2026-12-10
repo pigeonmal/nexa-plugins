@@ -275,7 +275,7 @@ public final class DatabaseImpl: DatabaseSpec {
     /// `close()` is what calls `sqlite3_close_v2`, and a raw SQLite pointer is
     /// invisible to ARC: releasing this object without `dispose()` leaks the
     /// database file handle and its WAL for the life of the process. Callers
-    /// should still dispose explicitly -- `OnDisappear` is the documented place,
+    /// should still dispose explicitly -- `onDisappear` is the documented place,
     /// and an explicit call wins because `dispose()` is idempotent -- but a
     /// forgotten call should not cost a file descriptor.
     ///

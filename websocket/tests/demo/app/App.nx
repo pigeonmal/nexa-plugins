@@ -2,7 +2,5 @@ import "screens/Chat.nx"
 plugin "../../../" as WebSocket
 
 app WebSocketDemo {
-    body {
-        NavigationStack(root: Chat)
-    }
+    NavigationStack(root: Chat)
 }

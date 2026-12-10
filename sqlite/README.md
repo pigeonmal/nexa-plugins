@@ -32,42 +32,40 @@ app SharedTaskList {
         []
     )
 
-    body {
-        OnAppear {
-            Task.launch(handle: setupTask, executor: TaskExecutor.Main) {
-                try {
-                    await database.migrate([
-                        SQLite.Migration(1, [
-                            "CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, priority TEXT NOT NULL DEFAULT 'Normal', is_completed INTEGER NOT NULL DEFAULT 0)"
-                        ])
+    onAppear {
+        Task.launch(handle: setupTask, executor: TaskExecutor.Main) {
+            try {
+                await database.migrate([
+                    SQLite.Migration(1, [
+                        "CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, priority TEXT NOT NULL DEFAULT 'Normal', is_completed INTEGER NOT NULL DEFAULT 0)"
                     ])
-                    status = "Task list ready"
-                } catch {
-                    status = "Could not prepare the local database"
-                }
+                ])
+                status = "Task list ready"
+            } catch {
+                status = "Could not prepare the local database"
             }
         }
-        OnDisappear { database.dispose() }
-        Column(gap: 12, padding: 16) {
-            Text(status)
-            if tasks.value.isEmpty {
-                Text("No tasks yet. Add a task to get started.")
-            } else {
-                FastList(tasks.value, key: .id) { task, index in
-                    Text(task.title + (task.isCompleted ? " · Done" : " · Open"))
-                }
+    }
+    onDisappear { database.dispose() }
+    Column(gap: 12, padding: 16) {
+        Text(status)
+        if tasks.value.isEmpty {
+            Text("No tasks yet. Add a task to get started.")
+        } else {
+            FastList(tasks.value, key: .id) { task, index in
+                Text(task.title + (task.isCompleted ? " · Done" : " · Open"))
             }
-            Button("Add a reading task") {
-                Task.launch(handle: writeTask, executor: TaskExecutor.Main) {
-                    try {
-                        await database.execute(
-                            "INSERT INTO tasks (title, priority, is_completed) VALUES (?, ?, ?)",
-                            ["Read the next chapter", "High", false]
-                        )
-                        status = "Task saved"
-                    } catch {
-                        status = "Could not save the task"
-                    }
+        }
+        Button("Add a reading task") {
+            Task.launch(handle: writeTask, executor: TaskExecutor.Main) {
+                try {
+                    await database.execute(
+                        "INSERT INTO tasks (title, priority, is_completed) VALUES (?, ?, ?)",
+                        ["Read the next chapter", "High", false]
+                    )
+                    status = "Task saved"
+                } catch {
+                    status = "Could not save the task"
                 }
             }
         }

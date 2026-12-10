@@ -21,16 +21,14 @@ app MessageReview {
     state matches: Array<DataExtractor.ExtractedData> = []
     state status: String = "Scanning message"
 
-    body {
-        OnAppear async {
-            matches = await extractor.extract("Can we meet tomorrow at 3pm? Email mina@example.com or visit https://nexa.dev.")
-            status = "Detected items: \(matches.count)"
-        }
-        Column(gap: 8) {
-            Text(status)
-            FastList(matches) { match, index in
-                Text("\(match.kind): \(match.text)")
-            }
+    onAppear async {
+        matches = await extractor.extract("Can we meet tomorrow at 3pm? Email mina@example.com or visit https://nexa.dev.")
+        status = "Detected items: \(matches.count)"
+    }
+    Column(gap: 8) {
+        Text(status)
+        FastList(matches) { match, index in
+            Text("\(match.kind): \(match.text)")
         }
     }
 }

@@ -5,36 +5,41 @@ screen Chat {
     state connection = "Idle"
     state failure = ""
 
-    OnAppear async {
-            socket.configureReconnect(5)
-            socket.stateChanged { current ->
-                connection = "Connection state changed"
+    onAppear async {
+        socket.configureReconnect(5)
+        socket.stateChanged {
+            current ->
+            connection = "Connection state changed"
+        }
+        socket.reconnecting {
+            attempt, delayMillis ->
+            connection = "Reconnect attempt \(attempt) in \(delayMillis) ms"
+        }
+        socket.messageReceived {
+            text ->
+            received = text
+        }
+        socket.binaryReceived {
+            bytes ->
+            connection = "Binary message received"
+        }
+        socket.failed {
+            error ->
+            failure = error
+        }
+        try {
+            await socket.connect()
+        } catch {
+            case WebSocket.WebSocketError.invalidUrl {
+                failure = "The WebSocket URL is invalid."
             }
-            socket.reconnecting { attempt, delayMillis ->
-                connection = "Reconnect attempt \(attempt) in \(delayMillis) ms"
+            case WebSocket.WebSocketError.alreadyConnected {
+                failure = "This WebSocket was already started."
             }
-            socket.messageReceived { text ->
-                received = text
-            }
-            socket.binaryReceived { bytes ->
-                connection = "Binary message received"
-            }
-            socket.failed { error ->
-                failure = error
-            }
-            try {
-                await socket.connect()
-            } catch {
-                case WebSocket.WebSocketError.invalidUrl {
-                    failure = "The WebSocket URL is invalid."
-                }
-                case WebSocket.WebSocketError.alreadyConnected {
-                    failure = "This WebSocket was already started."
-                }
-            }
+        }
     }
 
-    OnDisappear {
+    onDisappear {
         socket.dispose()
     }
 
@@ -43,7 +48,7 @@ screen Chat {
         Text(received)
         Text(failure)
         Button("Send") {
-            if (socket.send(message)) {
+            if(socket.send(message)) {
                 connection = "Message queued"
             } else {
                 connection = "Not connected"

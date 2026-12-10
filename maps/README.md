@@ -19,38 +19,36 @@ plugin "plugins/maps" as Maps
 app MapsConformance {
     state selectedPin: String = ""
 
-    body {
-        Stack(alignment: Center, background: "#111111") {
-            Maps.MapView(
-                centerLatitude: 48.8584,
-                centerLongitude: 2.2945,
-                markerColor: "#7B1FA2",
-                pins: [
-                    Maps.MapPin("eiffel", "Eiffel Tower", 48.8584, 2.2945),
-                    Maps.MapPin("louvre", "The Louvre", 48.8606, 2.3376),
-                    Maps.MapPin("notre-dame", "Notre-Dame", 48.8530, 2.3499),
-                ],
-                route: [
-                    Maps.MapCoordinate(48.8584, 2.2945),
-                    Maps.MapCoordinate(48.8606, 2.3376),
-                    Maps.MapCoordinate(48.8530, 2.3499),
-                ],
-                routeColor: "#1565C0",
-            ).onPinSelected { id ->
-                selectedPin = id
-                Log.info(message: "MAP_PIN_SELECTED:\(id)")
-            }
+    Stack(alignment: Center, background: "#111111") {
+        Maps.MapView(
+            centerLatitude: 48.8584,
+            centerLongitude: 2.2945,
+            markerColor: "#7B1FA2",
+            pins: [
+                Maps.MapPin("eiffel", "Eiffel Tower", 48.8584, 2.2945),
+                Maps.MapPin("louvre", "The Louvre", 48.8606, 2.3376),
+                Maps.MapPin("notre-dame", "Notre-Dame", 48.8530, 2.3499),
+            ],
+            route: [
+                Maps.MapCoordinate(48.8584, 2.2945),
+                Maps.MapCoordinate(48.8606, 2.3376),
+                Maps.MapCoordinate(48.8530, 2.3499),
+            ],
+            routeColor: "#1565C0",
+        ).onPinSelected { id ->
+            selectedPin = id
+            Log.info(message: "MAP_PIN_SELECTED:\(id)")
+        }
 
-            Column(gap: 4, padding: 16) {
-                Spacer()
-                Row(padding: 10, background: "#CC111111") {
-                    Text(
-                        if selectedPin == "" { "Tap a map pin" } else { "Selected \(selectedPin)" },
-                        color: "#FFFFFF",
-                        fontSize: 16,
-                        fontWeight: Semibold,
-                    )
-                }
+        Column(gap: 4, padding: 16) {
+            Spacer()
+            Row(padding: 10, background: "#CC111111") {
+                Text(
+                    if selectedPin == "" { "Tap a map pin" } else { "Selected \(selectedPin)" },
+                    color: "#FFFFFF",
+                    fontSize: 16,
+                    fontWeight: Semibold,
+                )
             }
         }
     }

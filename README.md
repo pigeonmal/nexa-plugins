@@ -13,24 +13,22 @@ app VaultUnlock {
     state authenticated: Bool = false
     state failed: Bool = false
 
-    body {
-        Column(gap: 12, padding: 20) {
-            Text("Unlock the private vault", fontSize: 22, fontWeight: Bold)
-            Biometrics.BiometricButton(
-                title: "Authenticate",
-                reason: "Confirm your identity to view saved credentials"
-            )
-                .onAuthenticated {
-                    authenticated = true
-                    failed = false
-                }
-                .onFailed { error ->
-                    authenticated = false
-                    failed = true
-                }
-            if authenticated { Text("Vault unlocked") }
-            if failed { Text("Authentication was not completed") }
-        }
+    Column(gap: 12, padding: 20) {
+        Text("Unlock the private vault", fontSize: 22, fontWeight: Bold)
+        Biometrics.BiometricButton(
+            title: "Authenticate",
+            reason: "Confirm your identity to view saved credentials"
+        )
+            .onAuthenticated {
+                authenticated = true
+                failed = false
+            }
+            .onFailed { error ->
+                authenticated = false
+                failed = true
+            }
+        if authenticated { Text("Vault unlocked") }
+        if failed { Text("Authentication was not completed") }
     }
 }
 ```

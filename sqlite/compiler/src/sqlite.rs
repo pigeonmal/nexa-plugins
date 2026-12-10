@@ -1223,7 +1223,7 @@ mod ordinary_call_tests {
         }
 
         app Todo {
-            body { Text("ready") }
+            Text("ready")
         }
     "#;
 
@@ -1253,7 +1253,7 @@ mod ordinary_call_tests {
                     []
                 )
             }
-            app Todo { body { Text("ready") } }
+            app Todo { Text("ready") }
         "#;
         let app = app_from_source(source);
         validate_ordinary_calls(&app, "SQLite")
@@ -1276,7 +1276,7 @@ mod ordinary_call_tests {
                     []
                 )
             }
-            app Todo { body { Text("ready") } }
+            app Todo { Text("ready") }
         "#;
         let app = app_from_source(source);
         let error = validate_ordinary_calls(&app, "SQLite")
@@ -1836,7 +1836,7 @@ pub(crate) fn validate_ordinary_calls(
             &app.structs,
         )?;
     }
-    // The app body carries the lifecycle blocks (`OnAppear async { ... }`) that
+    // The app declaration carries the lifecycle hooks (`onAppear async { ... }`) that
     // own startup migrations and subscription attachment, so it must be walked
     // for the schema to be known at all.
     inspect_nodes(
@@ -2002,7 +2002,7 @@ fn is_sql_value_matrix_type(ty: Option<&TypeSyntax>, namespace: &str) -> bool {
 /// Walks a UI node tree, inspecting every expression it contains.
 ///
 /// A database call is usually made inside an action or lifecycle block —
-/// `OnAppear async { await database.migrate(...) }`, `Button("Save") { ... }`,
+/// `onAppear async { await database.migrate(...) }`, `Button("Save") { ... }`,
 /// `.onRefresh { ... }`, a plugin event handler — not in a declaration. Before
 /// this existed the analyzer inspected only declaration initializers and
 /// function bodies, so every such call was invisible: writes were never

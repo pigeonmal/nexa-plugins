@@ -100,8 +100,8 @@ native class Database {
     /// Returns this database's canonical path for read-only native plugin integrations.
     /// Opens the database if needed and reports SQLite errors as `Failure`.
     async fn filePath() -> String throws Failure
-    /// Attaches a reusable subscription handle. Call from OnAppear, then
-    /// dispose it from OnDisappear; a later OnAppear may attach it again.
+    /// Attaches a reusable subscription handle. Call from onAppear, then
+    /// dispose it from onDisappear; a later onAppear may attach it again.
     fn attach(subscription: InvalidationSubscription)
     /// Attaches a reusable subscription to the listed tables. This replaces
     /// any filter previously assigned to the subscription.

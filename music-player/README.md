@@ -55,29 +55,27 @@ app MusicPlayerScreen {
         player.setQueue([track], false, 0)
     }
 
-    body {
-        Column(gap: 16, padding: 24) {
-            Text(currentTitle, font: .headline)
-            Text(currentArtist, font: .subheadline)
+    Column(gap: 16, padding: 24) {
+        Text(currentTitle, font: .headline)
+        Text(currentArtist, font: .subheadline)
 
-            Slider(value: progress, min: 0.0, max: duration > 0.0 ? duration : 1.0) { val in
-                player.seek(val)
+        Slider(value: progress, min: 0.0, max: duration > 0.0 ? duration : 1.0) { val in
+            player.seek(val)
+        }
+
+        Row(gap: 20) {
+            Button("Previous") {
+                player.skipToPrevious()
             }
-
-            Row(gap: 20) {
-                Button("Previous") {
-                    player.skipToPrevious()
+            Button(isPlaying ? "Pause" : "Play") {
+                if isPlaying {
+                    player.pause()
+                } else {
+                    player.play()
                 }
-                Button(isPlaying ? "Pause" : "Play") {
-                    if isPlaying {
-                        player.pause()
-                    } else {
-                        player.play()
-                    }
-                }
-                Button("Next") {
-                    player.skipToNext()
-                }
+            }
+            Button("Next") {
+                player.skipToNext()
             }
         }
     }

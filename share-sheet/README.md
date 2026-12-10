@@ -13,16 +13,14 @@ app PlaylistSharing {
     let sharing = ShareSheet.ShareSheet()
     state invite = "mazica://playlist/join/playlist-81"
 
-    body {
-        Column(gap: 12, padding: 20) {
-            Button("Share summer playlist") {
-                Task.launch(executor: TaskExecutor.Main) {
-                    try {
-                        await sharing.shareLink(invite, "Summer road trip")
-                    } catch {
-                        case ShareSheet.ShareSheetError.presentationUnavailable {
-                            Log.warning(message: "Sharing is temporarily unavailable")
-                        }
+    Column(gap: 12, padding: 20) {
+        Button("Share summer playlist") {
+            Task.launch(executor: TaskExecutor.Main) {
+                try {
+                    await sharing.shareLink(invite, "Summer road trip")
+                } catch {
+                    case ShareSheet.ShareSheetError.presentationUnavailable {
+                        Log.warning(message: "Sharing is temporarily unavailable")
                     }
                 }
             }

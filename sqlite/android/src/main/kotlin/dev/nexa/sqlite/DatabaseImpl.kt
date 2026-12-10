@@ -337,7 +337,7 @@ public class DatabaseImpl(
     ///
     /// `PlatformSQLiteDatabase.close()` is what releases the SQLite file
     /// descriptor and its WAL, and nothing else does it. Callers should still
-    /// dispose explicitly -- `OnDisappear` is the documented place, and an
+    /// dispose explicitly -- `onDisappear` is the documented place, and an
     /// explicit call wins because `dispose()` is idempotent -- but a forgotten
     /// call should not cost a file descriptor.
     ///

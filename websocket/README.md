@@ -23,34 +23,32 @@ app EchoChat {
     state status: String = "Connecting"
     state connectTask: TaskHandle? = null
 
-    body {
-        OnAppear {
-            socket.configureReconnect(5)
-            socket.messageReceived { text -> received = text }
-            socket.stateChanged { current -> status = "Connection state changed" }
-            socket.reconnecting { attempt, delayMillis ->
-                status = "Reconnect attempt \(attempt) in \(delayMillis) ms"
-            }
-            Task.launch(handle: connectTask, executor: TaskExecutor.Main) {
-                try {
-                    await socket.connect()
-                    status = "Connected"
-                } catch {
-                    status = "Could not connect to the echo service"
-                }
+    onAppear {
+        socket.configureReconnect(5)
+        socket.messageReceived { text -> received = text }
+        socket.stateChanged { current -> status = "Connection state changed" }
+        socket.reconnecting { attempt, delayMillis ->
+            status = "Reconnect attempt \(attempt) in \(delayMillis) ms"
+        }
+        Task.launch(handle: connectTask, executor: TaskExecutor.Main) {
+            try {
+                await socket.connect()
+                status = "Connected"
+            } catch {
+                status = "Could not connect to the echo service"
             }
         }
-        OnDisappear { socket.dispose() }
-        Column(gap: 12) {
-            Text(status)
-            Text("Last reply: " + received)
-            Button("Send message") {
-                let queued = socket.send(message)
-                if queued {
-                    status = "Message queued for sending"
-                } else {
-                    status = "Not connected"
-                }
+    }
+    onDisappear { socket.dispose() }
+    Column(gap: 12) {
+        Text(status)
+        Text("Last reply: " + received)
+        Button("Send message") {
+            let queued = socket.send(message)
+            if queued {
+                status = "Message queued for sending"
+            } else {
+                status = "Not connected"
             }
         }
     }

@@ -61,14 +61,14 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "nexa-diagnostics"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "nexa-ir"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "nexa-diagnostics",
  "serde",
@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-plugin-compiler-api"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "nexa-diagnostics",
  "nexa-ir",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-plugin-idl"
-version = "0.3.1"
+version = "0.3.2"
 
 [[package]]
 name = "nexa-sqlite-compiler-analyzer"
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "nexa-syntax"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "nexa-diagnostics",
  "nexa-plugin-idl",

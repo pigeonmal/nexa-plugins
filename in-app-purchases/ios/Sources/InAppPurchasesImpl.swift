@@ -46,34 +46,82 @@ public final class InAppPurchasesImpl: InAppPurchasesSpec {
         do {
             var seen = Set<String>()
             let uniqueIDs = productIDs.filter { seen.insert($0).inserted }
-            return try await Product.products(for: uniqueIDs).map { product in
-                StoreProduct(
-                    id: product.id,
-                    title: product.displayName,
-                    description: product.description,
-                    displayPrice: product.displayPrice,
-                    kind: kind(for: product.type),
-                    offers: []
+            let storeProducts = try await Product.products(for: uniqueIDs)
+            var result: [StoreProduct] = []
+            result.reserveCapacity(storeProducts.count)
+            for product in storeProducts {
+                var offers: [ProductOffer] = []
+                if let subscription = product.subscription {
+                    let introEligible = await subscription.isEligibleForIntroOffer
+                    if introEligible, let intro = subscription.introductoryOffer {
+                        offers.append(
+                            ProductOffer(
+                                id: "intro",
+                                pricingPhases: [
+                                    PricingPhase(
+                                        displayPrice: intro.displayPrice,
+                                        billingPeriod: Self.iso8601Period(intro.period),
+                                        billingCycleCount: Int32(intro.periodCount),
+                                        priceAmountMicros: Self.micros(intro.price)
+                                    )
+                                ]
+                            )
+                        )
+                    }
+                    offers.append(
+                        ProductOffer(
+                            id: "base",
+                            pricingPhases: [
+                                PricingPhase(
+                                    displayPrice: product.displayPrice,
+                                    billingPeriod: Self.iso8601Period(subscription.subscriptionPeriod),
+                                    billingCycleCount: 1,
+                                    priceAmountMicros: Self.micros(product.price)
+                                )
+                            ]
+                        )
+                    )
+                }
+                result.append(
+                    StoreProduct(
+                        id: product.id,
+                        title: product.displayName,
+                        description: product.description,
+                        displayPrice: product.displayPrice,
+                        kind: kind(for: product.type),
+                        offers: offers
+                    )
                 )
             }
+            return result
         } catch {
             throw .storeError(message: error.localizedDescription)
         }
     }
 
     public func purchase(_ productID: String, _ offerID: String?) async throws(InAppPurchaseError) -> PurchaseResult {
+        try await purchaseWithAccount(productID, offerID, nil)
+    }
+
+    public func purchaseWithAccount(_ productID: String, _ offerID: String?, _ accountID: String?) async throws(InAppPurchaseError) -> PurchaseResult {
         guard !disposed else { throw .billingUnavailable }
         guard !productID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw .invalidProductIdentifier(productID: productID)
         }
-        guard offerID == nil else { throw .offerNotFound(offerID: offerID ?? "") }
+        if let offerID, offerID != "base", offerID != "intro" {
+            throw .offerNotFound(offerID: offerID)
+        }
 
         do {
             guard let product = try await Product.products(for: [productID]).first else {
                 throw InAppPurchaseError.productNotFound(productID: productID)
             }
+            var options = Set<Product.PurchaseOption>()
+            if let accountID, !accountID.isEmpty, let token = UUID(uuidString: accountID) {
+                options.insert(.appAccountToken(token))
+            }
 
-            switch try await product.purchase() {
+            switch try await product.purchase(options: options) {
             case .success(let verification):
                 guard case .verified(let transaction) = verification else {
                     throw InAppPurchaseError.verificationFailed
@@ -165,6 +213,20 @@ public final class InAppPurchasesImpl: InAppPurchasesSpec {
             quantity: Int32(transaction.purchasedQuantity),
             verificationPayload: jws
         )
+    }
+
+    private static func micros(_ decimal: Decimal) -> Int64 {
+        NSDecimalNumber(decimal: decimal).multiplying(byPowerOf10: 6).int64Value
+    }
+
+    private static func iso8601Period(_ period: Product.SubscriptionPeriod) -> String {
+        switch period.unit {
+        case .day: return "P\(period.value)D"
+        case .week: return "P\(period.value)W"
+        case .month: return "P\(period.value)M"
+        case .year: return "P\(period.value)Y"
+        @unknown default: return "P\(period.value)D"
+        }
     }
 
     private func emitPurchaseUpdate(_ transaction: StoreTransaction) {

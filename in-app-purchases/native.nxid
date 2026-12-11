@@ -13,6 +13,7 @@ struct PricingPhase {
     displayPrice: String
     billingPeriod: String?
     billingCycleCount: Int32
+    priceAmountMicros: Int64
 }
 
 struct ProductOffer {
@@ -65,6 +66,7 @@ native class InAppPurchases {
 
     async fn products(productIDs: Array<String>) -> Array<StoreProduct> throws InAppPurchaseError
     async fn purchase(productID: String, offerID: String?) -> PurchaseResult throws InAppPurchaseError
+    async fn purchaseWithAccount(productID: String, offerID: String?, accountID: String?) -> PurchaseResult throws InAppPurchaseError
     async fn ownedPurchases() -> Array<StoreTransaction> throws InAppPurchaseError
     async fn restorePurchases() -> Array<StoreTransaction> throws InAppPurchaseError
     async fn complete(transactionID: String, consumable: Bool) throws InAppPurchaseError

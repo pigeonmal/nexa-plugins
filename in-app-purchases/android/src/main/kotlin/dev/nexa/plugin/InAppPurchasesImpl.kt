@@ -64,7 +64,14 @@ public class InAppPurchasesImpl : InAppPurchasesSpec, PurchasesUpdatedListener {
         return byID.values.toList()
     }
 
-    override suspend fun purchase(productID: String, offerID: String?): PurchaseResult {
+    override suspend fun purchase(productID: String, offerID: String?): PurchaseResult =
+        purchaseWithAccount(productID, offerID, null)
+
+    override suspend fun purchaseWithAccount(
+        productID: String,
+        offerID: String?,
+        accountID: String?,
+    ): PurchaseResult {
         ensureActive()
         if (productID.isBlank()) throw InAppPurchaseError.invalidProductIdentifier(productID)
 
@@ -91,10 +98,12 @@ public class InAppPurchasesImpl : InAppPurchasesSpec, PurchasesUpdatedListener {
                         .setProductDetails(details)
                         .setOfferToken(offer.token)
                         .build()
-                    val flowParams = BillingFlowParams.newBuilder()
+                    val flowParamsBuilder = BillingFlowParams.newBuilder()
                         .setProductDetailsParamsList(listOf(detailsParams))
-                        .build()
-                    val result = billingClient.launchBillingFlow(activity, flowParams)
+                    if (!accountID.isNullOrBlank()) {
+                        flowParamsBuilder.setObfuscatedAccountId(accountID)
+                    }
+                    val result = billingClient.launchBillingFlow(activity, flowParamsBuilder.build())
                     if (result.responseCode == BillingClient.BillingResponseCode.USER_CANCELED) {
                         pendingPurchase = null
                         if (continuation.isActive) {
@@ -298,7 +307,12 @@ public class InAppPurchasesImpl : InAppPurchasesSpec, PurchasesUpdatedListener {
                 id = stableID,
                 token = offer.offerToken,
                 phases = offer.pricingPhases.pricingPhaseList.map { phase ->
-                    PricingPhase(phase.formattedPrice, phase.billingPeriod, phase.billingCycleCount)
+                    PricingPhase(
+                        phase.formattedPrice,
+                        phase.billingPeriod,
+                        phase.billingCycleCount,
+                        phase.priceAmountMicros,
+                    )
                 },
             )
         }
@@ -311,7 +325,7 @@ public class InAppPurchasesImpl : InAppPurchasesSpec, PurchasesUpdatedListener {
                 OfferChoice(
                     id = stableID,
                     token = token,
-                    phases = listOf(PricingPhase(offer.formattedPrice, null, 0)),
+                    phases = listOf(PricingPhase(offer.formattedPrice, null, 0, offer.priceAmountMicros)),
                 )
             }
         }
